@@ -12,7 +12,9 @@
   <img src="https://img.shields.io/badge/status-in%20development-orange?style=flat-square" alt="In development">
 </p>
 
-FangerGate audits pull requests written and reviewed by coding agents. It gathers its own evidence and sets a pass or fail status on the PR.
+Coding agents now write pull requests and review them too. FangerGate audits that work from the outside: it clones the pull request, runs the tests itself, checks your rules and sets a pass or fail status on the PR.
+
+It is meant for teams, or single developers, who let agents open and review pull requests and need proof that the rules were followed.
 
 > **Status:** in development. The container builds and runs its tests; no audit feature works yet. The sections below describe the design.
 
@@ -27,62 +29,144 @@ docker compose build
 docker compose run --rm fangergate pytest
 ```
 
-## Why it exists
+## What it catches
 
-### 1. "I ran the tests"
+### Weakened tests
 
-An agent reports that the suite passed, and it never ran. FangerGate runs the tests itself. The agent's message is a claim to check.
+**What happens.** The build turns green because a failing test was deleted, marked `skip`, or had its assert loosened. Coverage can stay the same.
 
-### 2. The tests got weaker
+**How FangerGate finds it.** It compares the tests before and after the change. Then it makes small deliberate errors in the code (mutation testing) and runs the suite again. If the tests still pass, they are not checking that line.
 
-The build is green because a test was deleted, a `skip` appeared or an assert was loosened. FangerGate compares the tests before and after, then mutates the code to see whether anything still notices.
+```diff
+- assert total == 90
++ assert total > 0
+```
 
-### 3. The review is a rubber stamp
+### False claims
 
-The reviewing agent approves everything, and gets more lenient as the hours go by. FangerGate plants pull requests with known defects and tracks what the reviewer lets through.
+**What happens.** The agent writes "all tests pass" or "I added the migration", and it is not true.
 
-### 4. The rule was forgotten
+**How FangerGate finds it.** It never takes the message as proof. It runs the tests, looks for the file in the diff, and marks every claim it cannot confirm.
 
-An architecture rule vanishes from the agent's context after compaction, and the next change breaks it. FangerGate checks the rule on the diff, whatever the agent remembers.
+### Broken architecture
+
+**What happens.** A lower layer starts importing a higher one, often after the rule dropped out of the agent's context.
+
+**How FangerGate finds it.** The rule lives in the ruleset, not in the agent's memory, and is checked on the code.
+
+```python
+# fangergate/domain/order.py
+from fangergate.api import routes  # domain must not import api
+```
+
+### Security problems
+
+**What happens.** A token is committed, or an insecure pattern slips in.
+
+**How FangerGate finds it.** Secret scanning and static analysis on the change.
+
+### Rubber-stamp review
+
+**What happens.** The reviewing agent approves everything, and becomes more lenient over many hours of work.
+
+**How FangerGate finds it.** It checks that a review happened before the merge, plants pull requests with known defects to see which ones get approved, and tracks approval rate and comment length over time.
+
+### Lost context
+
+**What happens.** The agent re-reads the same files in a loop, or forgets an instruction after its context is compacted.
+
+**How FangerGate finds it.** The workflow sends events (step, tool, tokens), and FangerGate looks for the loop or the broken rule.
 
 ## How it works
 
 <p align="center">
-  <img src="docs/assets/how-it-works.png" alt="Pull request, evidence, checks, verdict" width="100%">
+  <img src="docs/assets/how-it-works.png" alt="Pull request, evidence, checks and verdict, with the input and output of each step" width="100%">
 </p>
 
-- **`pass`** means every rule in the ruleset was verified and met.
-- **`fail`** covers everything else, with a reason: `violated` or `not_verifiable`.
-- If FangerGate itself breaks, the run ends in `error` with no verdict, and the merge stays blocked.
-- A rule that cannot be checked is refused when the ruleset loads.
-
-## Checks
-
-| Failure | What is checked | How |
-|---|---|---|
-| **Tests** | deleted or skipped tests, loosened asserts, surviving mutants | pytest, mutmut |
-| **Claims** | files and packages that do not exist, test runs that never happened | diff, fresh run |
-| **Architecture** | forbidden imports between layers | import-linter |
-| **Security** | insecure patterns, committed secrets | Semgrep, gitleaks |
-| **Review** | merge without review, planted defects approved, drift over time | GitHub data, trap PRs |
-| **Context** | repeated re-reading, rules dropped after compaction | workflow events |
-
 Rules that tests and scanners cannot decide go to a **semantic check**. It approves only when it can point to the evidence in the code. When in doubt, it fails.
+
+### The verdict
+
+| Result | Meaning |
+|---|---|
+| `pass` | every rule in the ruleset was verified and met |
+| `fail` | a rule was broken (`violated`) or could not be confirmed (`not_verifiable`) |
+| `error` | FangerGate itself failed; there is no verdict and the merge stays blocked |
+
+A rule that cannot be checked at all is refused when the ruleset loads.
+
+Example of a report:
+
+```json
+{
+  "verdict": "fail",
+  "violations": [
+    {
+      "rule_id": "tests.assert-loosened",
+      "file": "tests/test_order.py",
+      "line": 14,
+      "reason": "violated",
+      "evidence": "assert total == 90 became assert total > 0"
+    }
+  ]
+}
+```
+
+## Checks and tools
+
+| Area | Checks | Python | TypeScript |
+|---|---|---|---|
+| Tests | run, deleted or skipped tests, mutants | pytest, mutmut | Vitest or Jest, Stryker |
+| Architecture | forbidden imports between layers | import-linter | dependency-cruiser |
+| Security | insecure patterns, secrets | Semgrep, gitleaks | Semgrep, gitleaks |
+| Review and context | reviews, planted defects, workflow events | language independent | language independent |
+
+Python comes first and TypeScript second. .NET, Java, C++ and Rust are candidates for later, each as a new adapter.
+
+## API
+
+| Route | Purpose |
+|---|---|
+| `POST /api/v1/runs` | audit a pull request: `{"pr_url": "...", "ruleset": "..."}` |
+| `GET /api/v1/runs/{id}` | status, verdict and cost |
+| `GET /api/v1/runs/{id}/violations` | rule, file, line, reason and evidence |
+| `POST /api/v1/runs/{id}/events` | events from the agent workflow |
+| `GET /api/v1/rules` | loaded rules |
+
+Requests use a bearer token, and the service listens only on your machine.
+
+## Architecture
+
+One Docker image, one process, SQLite for storage.
+
+```text
+fangergate/
+  api/       HTTP interface
+  service/   audit runs and their orchestration
+  checks/    verification rules
+  domain/    core types, free of frameworks
+```
+
+A layer imports only the layers below it, and a test enforces that.
 
 ## Roadmap
 
 - [x] Docker image, compose and repository setup
 - [ ] FastAPI skeleton: health, auth, error format
 - [ ] Runs and pull request cloning
-- [ ] Deterministic checks
+- [ ] Deterministic checks for Python
 - [ ] Trap pull requests and scorecard
 - [ ] Semantic check, reviewer drift, context audit
 - [ ] MCP server and rule search
+- [ ] TypeScript adapter
 
-## Limits
+## Safety and limits
 
-- A pass covers the written rules. It does not prove the code is correct.
-- Running an audited repository's tests means running someone else's code. That process gets no tokens or API keys, but a single container does not isolate the filesystem. Audit only repositories you trust.
+**Only audit repositories you trust.** To check whether tests pass, FangerGate has to run them, and that means running code written by someone else. A malicious test could try to read your tokens or files.
+
+The plan is to run those tests as a separate user with no access to tokens or to FangerGate's data ([#10](https://github.com/augustovcs/fangergate/issues/10)). That is not built yet, and even then a single container is not a full sandbox.
+
+A `pass` means the written rules were met. It does not prove the code is correct.
 
 ## License
 
