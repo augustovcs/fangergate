@@ -1,0 +1,14 @@
+name: fangergate
+
+services:
+  fangergate:
+    build: .
+    image: fangergate
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+
+volumes:
+  data:
