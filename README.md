@@ -14,7 +14,18 @@
 
 FangerGate audits pull requests written and reviewed by coding agents. It gathers its own evidence and sets a pass or fail status on the PR.
 
-> **Status:** in development. This page describes the design. Nothing here runs yet.
+> **Status:** in development. The container builds and runs its tests; no audit feature works yet. The sections below describe the design.
+
+## Quick start
+
+You need Docker.
+
+```bash
+git clone https://github.com/augustovcs/fangergate.git
+cd fangergate
+docker compose build
+docker compose run --rm fangergate pytest
+```
 
 ## Why it exists
 
@@ -60,7 +71,7 @@ Rules that tests and scanners cannot decide go to a **semantic check**. It appro
 
 ## Roadmap
 
-- [ ] Docker image, compose and repository setup
+- [x] Docker image, compose and repository setup
 - [ ] FastAPI skeleton: health, auth, error format
 - [ ] Runs and pull request cloning
 - [ ] Deterministic checks

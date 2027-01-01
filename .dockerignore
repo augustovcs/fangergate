@@ -1,0 +1,6 @@
+**
+!requirements-dev.txt
+!pyproject.toml
+!fangergate/**
+!tests/**
+**/__pycache__
