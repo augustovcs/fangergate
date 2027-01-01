@@ -1,0 +1,12 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.importlinter]
+root_package = "fangergate"
+
+[[tool.importlinter.contracts]]
+name = "Layers only import downwards"
+type = "layers"
+containers = ["fangergate"]
+layers = ["api", "service", "checks", "domain"]
