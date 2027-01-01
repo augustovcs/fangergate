@@ -157,6 +157,10 @@ A layer imports only the layers below it, and a test enforces that.
 - [ ] Deterministic checks for Python
 - [ ] Trap pull requests and scorecard
 - [ ] Semantic check, reviewer drift, context audit
+- [ ] Evaluation of the semantic check on a labelled set
+- [ ] Prompt injection tests
+- [ ] Claim extraction from the PR description
+- [ ] Reviewer agent benchmark
 - [ ] MCP server and rule search
 - [ ] TypeScript adapter
 
