@@ -124,3 +124,18 @@ def test_a_go_import_follows_go_mod(tmp_path):
     )
     built, _ = graph.base_graph(str(tmp_path / "r"), sha)
     assert [e.dst for e in built.out("main.go", "imports")] == ["api/errors/e.go", "util/errors/e.go"]
+
+
+def test_calls_stay_within_a_language_and_test_names_are_specific():
+    built = imported(
+        {
+            "a.rb": ((), ["boom"], ()),
+            "web/b.js": ((), (), ["boom"]),
+            "tests/__init__.py": ((), (), ()),
+            "app/__init__.py": ((), (), ()),
+            "shop/tests/test_utils.py": ((), (), ()),
+            "shop/utils.py": ((), (), ()),
+            "mail/utils.py": ((), (), ()),
+        }
+    )
+    assert [(e.src, e.dst) for e in built.edges] == [("shop/tests/test_utils.py", "shop/utils.py")]

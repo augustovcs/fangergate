@@ -44,6 +44,7 @@ _FAMILIES = dict.fromkeys(_SCRIPT, "script") | {"c": "c", "cpp": "c"}
 _NAMES_SYMBOLS = ("python", "java", "csharp", "rust", "php")
 # File names that say nothing about what a test of the same name covers.
 _GENERIC = frozenset({"", "__init__", "index", "mod", "main", "lib"})
+MAX_NAMESAKES = 3
 
 
 @dataclass
@@ -53,7 +54,7 @@ class File:
     calls: list = field(default_factory=list)  # (name, line)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Edge:
     src: str
     dst: str
@@ -210,10 +211,13 @@ class Graph:
 
     @cached_property
     def edges(self) -> list[Edge]:
-        defined = defaultdict(set)
+        defined = defaultdict(set)  # (family, name) -> files
+        beside = defaultdict(set)  # (family, directory, name) -> files
         for path, file in self.files.items():
+            family, folder = _family(path), posixpath.dirname(path)
             for _, name, _, _ in file.symbols:
-                defined[name].add(path)
+                defined[family, name].add(path)
+                beside[family, folder, name].add(path)
         stems = defaultdict(list)
         for path in self.files:
             stems[posixpath.basename(_stem(path)).lower()].append(path)
@@ -224,23 +228,34 @@ class Graph:
             edges |= {Edge(path, dst, "imports") for dst in imported}
             own = {name for _, name, _, _ in file.symbols}
             used = set(imported)
+            family, folder = _family(path), posixpath.dirname(path)
             for name, line in file.calls:
-                targets = defined.get(name)
+                targets = defined.get((family, name))
                 if not targets or name in own:
                     continue
                 # Imported first, then the same package, then an unambiguous name.
-                near = targets & imported or {
-                    t for t in targets if posixpath.dirname(t) == posixpath.dirname(path)
-                }
+                near = targets & imported or beside.get((family, folder, name))
                 for dst in near or (targets if len(targets) == 1 else ()):
                     edges.add(Edge(path, dst, "calls", name, line))
                     used.add(dst)
             if is_test(path):
                 name = posixpath.basename(_stem(path)).lower()
                 name = re.sub(r"^test_|(_test|_spec|\.test|\.spec|tests?)$", "", name)
-                used |= set(stems.get(name, ()))
+                used |= set(self._namesakes(path, stems.get(name, ()) if name not in _GENERIC else ()))
                 edges |= {Edge(path, dst, "tests") for dst in used - {path} if not is_test(dst)}
         return sorted(edges, key=lambda e: (e.src, e.dst, e.kind, e.line, e.name))
+
+    def _namesakes(self, test: str, candidates) -> list[str]:
+        """The files a test is named after: the closest ones, none when too many tie."""
+        folders = set(test.split("/")[:-1])
+        scored = {
+            p: (_shared(test, p), len(folders & set(p.split("/")[:-1])))
+            for p in candidates
+            if _family(p) == _family(test) and not is_test(p)
+        }
+        best = max(scored.values(), default=None)
+        found = [p for p, score in scored.items() if score == best]
+        return found if len(found) <= MAX_NAMESAKES else []
 
     def into(self, path: str, kind: str) -> list[Edge]:
         return [e for e in self._in.get(path, ()) if e.kind == kind]
