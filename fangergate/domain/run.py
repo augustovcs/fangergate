@@ -32,3 +32,4 @@ class Run:
     finished_at: str | None = None
     # Set on webhook runs: one audit per repository, pull request and head.
     dedup_key: str | None = None
+    verdict: str | None = None  # pass | fail | error, set when the run ends

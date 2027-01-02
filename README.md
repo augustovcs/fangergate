@@ -138,6 +138,8 @@ Pull requests enter by themselves through `POST /webhooks/github`. Set `FANGERGA
 
 The webhook is not registered on GitHub yet, and the service listens only on your machine. `POST /api/v1/runs` remains for manual testing.
 
+With `FANGERGATE_PUBLISH_STATUS=1`, the verdict of a webhook run is published as a `fangergate` commit status on the head commit. It is off by default and has not been tried against GitHub.
+
 ## API
 
 | Route | Purpose |

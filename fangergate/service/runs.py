@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 
 from fangergate.domain.run import Run, Status
 from fangergate.service import github, workspace
+from fangergate.service.status import publish_status
 from fangergate.service.store import RunStore
 
 
@@ -75,4 +76,8 @@ def _execute(store: RunStore, run: Run) -> None:
             "".join(traceback.format_tb(error.__traceback__)),
         )
         run = replace(run, status=Status.ERROR, error="internal error")
-    store.save(replace(run, finished_at=now()))
+    if run.status == Status.ERROR:
+        run = replace(run, verdict="error")
+    run = replace(run, finished_at=now())
+    store.save(run)
+    publish_status(run)

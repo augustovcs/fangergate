@@ -34,6 +34,6 @@ def add_run_routes(router: APIRouter) -> None:
         run = request.app.state.store.get(run_id)
         if run is None:
             raise HTTPException(404, "Run not found")
-        body = asdict(run) | {"verdict": None}
+        body = asdict(run)
         del body["dedup_key"]
         return body
