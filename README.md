@@ -246,6 +246,16 @@ The clone is deleted after the run, so the diff is stored: changed lines with th
 
 The `/api/v1` routes use a bearer token, and the service listens only on your machine.
 
+## MCP server
+
+A read-only [MCP](https://modelcontextprotocol.io) server over stdio lets an agent read the audits: `list_rules`, `list_runs`, `get_run` and `get_findings`. It has no write tool, opens the database read-only and does not expose prompts, model calls, repository notes or diffs. It runs inside the running container, where the database is. To register it in Claude Code:
+
+```bash
+claude mcp add fangergate -- docker compose -f /absolute/path/to/fangergate/compose.yaml exec -T fangergate python -m fangergate.api.mcp_server
+```
+
+It needs no API token: whoever can run `docker compose exec` can already read the database. Findings quote code of the audited pull request, which is hostile input for the agent that reads it. The server says so to the client and leaves out the cited text of `meta.prompt-injection` findings, but other findings may quote instructions too.
+
 ## Architecture
 
 One Docker image, one process, SQLite for storage.
@@ -279,7 +289,8 @@ A layer imports only the layers below it, and a test enforces that.
 - [ ] Prompt injection tests
 - [x] Claims of the PR description checked against the diff
 - [ ] Reviewer agent benchmark
-- [ ] MCP server and rule search
+- [x] Read-only MCP server
+- [ ] Rule search
 - [ ] TypeScript adapter
 
 ## Safety and limits

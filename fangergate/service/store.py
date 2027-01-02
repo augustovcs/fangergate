@@ -4,6 +4,7 @@ import json
 import sqlite3
 from contextlib import closing
 from dataclasses import asdict
+from pathlib import Path
 
 from fangergate.domain.run import ChangedFile, Run, Status, Violation
 
@@ -49,8 +50,11 @@ _DEDUP = (
 
 class RunStore:
     # One connection per call: requests and background work use different threads.
-    def __init__(self, path: str):
+    def __init__(self, path: str, read_only: bool = False):
         self.path = path
+        self._uri = Path(path).absolute().as_uri() + ("?mode=ro" if read_only else "")
+        if read_only:
+            return  # nothing is created or migrated: the API does that
         # Readers never wait for the writer; the mode is kept in the file.
         self._execute("PRAGMA journal_mode = WAL")
         self._execute(_SCHEMA)
@@ -77,7 +81,7 @@ class RunStore:
         )
 
     def _execute(self, sql: str, values: tuple | dict = ()) -> list[sqlite3.Row]:
-        with closing(sqlite3.connect(self.path)) as connection, connection:
+        with closing(sqlite3.connect(self._uri, uri=True)) as connection, connection:
             connection.row_factory = sqlite3.Row
             return connection.execute(sql, values).fetchall()
 
