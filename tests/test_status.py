@@ -10,7 +10,7 @@ from fangergate.service.status import publish_status
 
 RUN = Run(
     "r1", "https://github.com/octo/repo/pull/7", "default", Status.DONE, "now",
-    head_sha="b" * 40, dedup_key="k", verdict="fail",
+    head_sha="b" * 40, dedup_key="k", result="failed",
 )  # fmt: skip
 
 
@@ -33,7 +33,7 @@ def test_nothing_is_sent_by_default(sent):
     assert sent == []
 
 
-def test_enabled_sends_the_verdict_on_the_head(sent, monkeypatch):
+def test_enabled_sends_the_result_on_the_head(sent, monkeypatch):
     monkeypatch.setenv("FANGERGATE_PUBLISH_STATUS", "1")
     publish_status(RUN)
     assert sent[0].full_url.endswith(f"/repos/octo/repo/statuses/{'b' * 40}")
@@ -42,7 +42,7 @@ def test_enabled_sends_the_verdict_on_the_head(sent, monkeypatch):
 
 def test_manual_runs_are_not_published(sent, monkeypatch):
     monkeypatch.setenv("FANGERGATE_PUBLISH_STATUS", "1")
-    publish_status(Run("r", RUN.pr_url, "default", Status.DONE, "now", verdict="pass"))
+    publish_status(Run("r", RUN.pr_url, "default", Status.DONE, "now", result="passed"))
     assert sent == []
 
 

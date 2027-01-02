@@ -1,0 +1,116 @@
+"""Run the three passes outside Bedrock, for one eval case.
+
+    python -m evals.fetch <dir> <case-id> > case.json
+    python -m fangergate.service.llm dump case.json [--chunk N]
+    python -m fangergate.service.llm validate case.json finder.json
+    python -m fangergate.service.llm dump case.json --pass refuter --findings finder.json
+    python -m fangergate.service.llm dump case.json --pass judge --findings finder.json --refutations refuter.json
+    python -m fangergate.service.llm validate case.json judge.json --pass judge --findings finder.json
+
+The case file is what evals.fetch prints: repo_dir, base_sha, head_sha, description
+and commits. `dump` prints the instructions, the data and the schema of the answer;
+an answer file holds that JSON only. Validating the judge prints the findings that
+survive, which is what the scorer reads. A finder with no findings ends the chunk.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from fangergate.domain.rule import Change
+from fangergate.service import workspace
+from fangergate.service.context import build_context
+from fangergate.service.llm import engine, prompts, schema
+
+PASSES = {
+    "finder": schema.REPORT_FINDINGS,
+    "refuter": schema.REPORT_REFUTATIONS,
+    "judge": schema.REPORT_JUDGEMENT,
+}
+_VERDICT = {"refuter": "refuted", "judge": "supported"}
+
+
+def load(path: Path) -> tuple[dict, list[Change]]:
+    case = json.loads(path.read_text(encoding="utf-8-sig"))
+    changes, _, _ = workspace.read_commits(
+        case["repo_dir"], "", case["base_sha"], case["head_sha"], remote=False
+    )
+    return case, changes
+
+
+def _json(path: Path | None) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig")) if path else None
+    except (OSError, ValueError):
+        return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m fangergate.service.llm")
+    parser.add_argument("command", choices=["dump", "validate"])
+    parser.add_argument("case", type=Path)
+    parser.add_argument("answer", type=Path, nargs="?")
+    parser.add_argument("--pass", dest="role", choices=PASSES, default="finder")
+    parser.add_argument("--chunk", type=int, default=0)
+    parser.add_argument("--findings", type=Path, help="the finder's answer for this chunk")
+    parser.add_argument("--refutations", type=Path, help="the refuter's answer for this chunk")
+    args = parser.parse_args(argv)
+    case, changes = load(args.case)
+    description, commits = case["description"], case["commits"]
+    lookup = engine.lookup_for(
+        changes, description, commits,
+        lambda path: workspace.read_file(case["repo_dir"], "", case["head_sha"], path),
+    )  # fmt: skip
+
+    found: list[schema.Finding] = []
+    if args.role != "finder":
+        found, errors = schema.check_findings(_json(args.findings), lookup)
+        if errors or not found:
+            parser.error(f"--findings needs a valid finder answer with findings: {errors}")
+    ids = range(len(found))
+
+    if args.command == "dump":
+        context = build_context(
+            case["repo_dir"], case["base_sha"], case["head_sha"], description, commits, ""
+        )
+        chunks = prompts.chunks(changes, context, description, commits)
+        if not 0 <= args.chunk < len(chunks):
+            parser.error(f"the case has {len(chunks)} chunks")
+        chunk = chunks[args.chunk]
+        user = chunk.data
+        if args.role != "finder":
+            refuted = None
+            if args.role == "judge":
+                refuted, errors = schema.check_verdicts(_json(args.refutations), "refuted", ids)
+                if errors:
+                    parser.error(f"--refutations: {errors}")
+            user += "\n" + engine.candidates(found, lookup, refuted)
+        tool = PASSES[args.role]["toolSpec"]
+        sys.stdout.buffer.write(
+            (
+                f"# prompt {prompts.VERSION}, {args.role}, chunk {args.chunk + 1} of {len(chunks)}\n"
+                f"# SYSTEM\n{prompts.system(args.role, chunk.languages)}\n"
+                f"# USER\n{user}\n"
+                f"# ANSWER: you have no tools; answer with only the JSON of {tool['name']}\n"
+                f"{json.dumps(tool['inputSchema']['json'], indent=1)}\n"
+            ).encode(errors="replace")
+        )
+        return 0
+
+    if args.answer is None:
+        parser.error("validate needs the answer file")
+    if args.role == "finder":
+        found, errors = schema.check_findings(_json(args.answer), lookup)
+        output = {"errors": errors, "findings": [f.__dict__ for f in found]}
+    else:
+        verdicts, errors = schema.check_verdicts(_json(args.answer), _VERDICT[args.role], ids)
+        output = {"errors": errors, "verdicts": verdicts}
+        if args.role == "judge" and not errors:
+            output["findings"] = [f.__dict__ for n, f in enumerate(found) if verdicts[n]]
+    print(json.dumps(output, indent=1))
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

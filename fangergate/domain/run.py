@@ -3,6 +3,8 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from fangergate.domain.catalog import RULE_SEVERITY
+
 
 class Status(StrEnum):
     QUEUED = "queued"
@@ -27,6 +29,14 @@ class Violation:
     reason: str  # violated | not_verifiable
     evidence: str
     side: str = "new"  # the version `line` counts in: old or new
+    severity: float = 0.0  # from the catalogue
+    line_end: int = 0  # 0: a single line
+
+    def __post_init__(self):
+        # Rules and rows stored before severities existed take the catalogue's.
+        if not self.severity:
+            severity = RULE_SEVERITY.get(self.rule_id, 0.0)
+            object.__setattr__(self, "severity", severity)
 
 
 @dataclass(frozen=True)
@@ -43,7 +53,10 @@ class Run:
     finished_at: str | None = None
     # Set on webhook runs: one audit per repository, pull request and head.
     dedup_key: str | None = None
-    verdict: str | None = None  # pass | fail | error, set when the run ends
+    result: str | None = None  # passed | failed | error, set when the run ends
     violations: list[Violation] = field(default_factory=list)
     skipped_rules: list[str] = field(default_factory=list)  # not applicable here
     steps: list[dict] = field(default_factory=list)  # what happened, in order
+    # Set when the semantic check ran.
+    model: str | None = None
+    prompt_version: str | None = None

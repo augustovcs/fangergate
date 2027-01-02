@@ -6,6 +6,8 @@ from fangergate.service import github
 @pytest.fixture(autouse=True)
 def database(monkeypatch, tmp_path):
     monkeypatch.setenv("FANGERGATE_DB", str(tmp_path / "test.db"))
+    # The semantic check is tested on its own, with a fake client.
+    monkeypatch.setenv("FANGERGATE_LLM_PROVIDER", "off")
 
 
 @pytest.fixture(autouse=True)

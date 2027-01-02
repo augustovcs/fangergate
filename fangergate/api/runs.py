@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, field_validator
 
 from fangergate.domain.run import Run
+from fangergate.service import ledger
 from fangergate.service.github import parse_pr_url
 from fangergate.service.runs import create_run, default_rules, execute_run
 
@@ -14,6 +15,7 @@ from fangergate.service.runs import create_run, default_rules, execute_run
 class NewRun(BaseModel):
     pr_url: str
     ruleset: Literal["default"] = "default"
+    force: bool = False  # call the model again, ignoring stored answers
 
     @field_validator("pr_url")
     @classmethod
@@ -27,7 +29,7 @@ def add_run_routes(router: APIRouter) -> None:
     def post_run(body: NewRun, request: Request, tasks: BackgroundTasks) -> dict:
         store = request.app.state.store
         run = create_run(store, body.pr_url, body.ruleset)
-        tasks.add_task(execute_run, store, run)
+        tasks.add_task(execute_run, store, run, body.force)
         return {"id": run.id, "status": run.status}
 
     def find(run_id: str, request: Request) -> Run:
@@ -45,13 +47,14 @@ def add_run_routes(router: APIRouter) -> None:
     def get_run(run_id: str, request: Request) -> dict:
         body = asdict(find(run_id, request))
         del body["dedup_key"], body["violations"]
+        body["cost_usd"] = ledger.run_cost(run_id)
         return body
 
     @router.get("/runs/{run_id}/violations")
     def get_violations(run_id: str, request: Request) -> dict:
         run = find(run_id, request)
-        # A null verdict means not audited yet: an empty list is not a pass.
-        return {"verdict": run.verdict, "violations": run.violations}
+        # A null result means not audited yet: an empty list is not a pass.
+        return {"result": run.result, "violations": run.violations}
 
     @router.get("/files/{file_id}")
     def get_file(file_id: str, request: Request) -> dict:

@@ -23,7 +23,10 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 # Columns added after the first release: older volumes get them on startup.
-_ADDED = ("dedup_key", "verdict", "violations", "skipped_rules", "steps")
+_ADDED = (
+    "dedup_key", "result", "violations", "skipped_rules", "steps",
+    "model", "prompt_version",
+)  # fmt: skip
 
 # One row per changed file: what its page shows, already redacted.
 _FILES = """
@@ -52,6 +55,9 @@ class RunStore:
         self._execute("PRAGMA journal_mode = WAL")
         self._execute(_SCHEMA)
         existing = {row["name"] for row in self._execute("PRAGMA table_info(runs)")}
+        if "verdict" in existing and "result" not in existing:
+            self._rename_verdict()
+            existing = existing - {"verdict"} | {"result"}
         for column in _ADDED:
             if column not in existing:
                 self._execute(f"ALTER TABLE runs ADD COLUMN {column} TEXT")
@@ -74,6 +80,27 @@ class RunStore:
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.row_factory = sqlite3.Row
             return connection.execute(sql, values).fetchall()
+
+    def _rename_verdict(self) -> None:
+        """"verdict" (pass, fail) became "result" (passed, failed)."""
+        columns = {row["name"] for row in self._execute("PRAGMA table_info(runs)")}
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("BEGIN")
+            connection.execute("ALTER TABLE runs RENAME COLUMN verdict TO result")
+            connection.execute(
+                "UPDATE runs SET result = CASE result WHEN 'pass' THEN 'passed'"
+                " WHEN 'fail' THEN 'failed' ELSE result END"
+            )
+            if "steps" not in columns:
+                return
+            for old, new in (("pass", "passed"), ("fail", "failed"), ("failed", "failed")):
+                connection.execute(
+                    "UPDATE runs SET steps = replace(steps, ?, ?)",
+                    (
+                        f'"name": "Verdict", "outcome": "{old}"',
+                        f'"name": "Result", "outcome": "{new}"',
+                    ),
+                )
 
     def save(self, run: Run) -> None:
         row = asdict(run)
@@ -106,7 +133,7 @@ class RunStore:
 
     def latest(self, limit: int = 100) -> list[dict]:
         rows = self._execute(
-            "SELECT id, pr_url, status, verdict, created_at FROM runs"
+            "SELECT id, pr_url, status, result, created_at FROM runs"
             " ORDER BY created_at DESC, rowid DESC LIMIT ?",
             (limit,),
         )
@@ -121,7 +148,7 @@ class RunStore:
 
     def fail_unfinished(self, error: str, finished_at: str) -> None:
         self._execute(
-            "UPDATE runs SET status = ?, error = ?, finished_at = ?, verdict = 'error'"
+            "UPDATE runs SET status = ?, error = ?, finished_at = ?, result = 'error'"
             " WHERE status IN (?, ?)",
             (Status.ERROR, error, finished_at, Status.QUEUED, Status.RUNNING),
         )

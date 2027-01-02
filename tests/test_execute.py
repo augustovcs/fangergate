@@ -119,20 +119,20 @@ def test_run_ends_done_with_the_files(monkeypatch, tmp_path):
     files = [ChangedFile("a", "added")]
     changes = [Change(files[0], head=b"x")]
     monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
-    monkeypatch.setattr(workspace, "read_changes", lambda *a: (changes, [], frozenset()))
+    monkeypatch.setattr(workspace, "read_changes", lambda *a, **k: (changes, [], frozenset()))
     run = finished_run(tmp_path)
     assert (run.status, run.head_sha) == (Status.DONE, "head")
     assert [replace(f, id=None) for f in run.files] == files
     assert run.finished_at and run.error is None
-    assert (run.verdict, run.violations) == ("pass", [])
+    assert (run.result, run.violations) == ("passed", [])
 
 
 def test_run_with_a_deleted_test_fails(monkeypatch, tmp_path):
     changes = [Change(ChangedFile("test_a.py", "deleted"), base=b"def test_a(): pass")]
     monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
-    monkeypatch.setattr(workspace, "read_changes", lambda *a: (changes, [], frozenset()))
+    monkeypatch.setattr(workspace, "read_changes", lambda *a, **k: (changes, [], frozenset()))
     run = finished_run(tmp_path)
-    assert (run.verdict, run.violations[0].rule_id) == ("fail", "tests.deleted")
+    assert (run.result, run.violations[0].rule_id) == ("failed", "tests.deleted")
 
 
 def test_too_big_and_linked_files_are_not_read(origin, monkeypatch):

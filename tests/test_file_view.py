@@ -35,7 +35,7 @@ def client(monkeypatch):
 
 def audit(client, monkeypatch, changes, history=()):
     monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
-    def read(*args):
+    def read(*args, **kwargs):
         args[-1]()  # the fetch is over
         return changes, list(history), frozenset()
 
@@ -69,7 +69,7 @@ def test_no_secret_reaches_the_database_or_the_api(client, monkeypatch):
     assert TOKEN.encode() not in everything
     assert OLD_TOKEN.encode() not in everything
     assert DEAD_TOKEN.encode() not in everything
-    assert run["verdict"] == "fail"
+    assert run["result"] == "failed"
     assert views.HIDDEN in [row[3] for row in files["config.py"]["diff"]["rows"]]
     assert views.HIDDEN in [row[3] for row in files["removed.py"]["diff"]["rows"]]
 
@@ -102,9 +102,10 @@ def test_file_page_says_what_each_rule_did(client, monkeypatch):
     names = [step["name"] for step in run["steps"]]
     assert names == [
         "Fetch the pull request", "Read the changed files", "Test rules",
-        "Secret scan", "Insecure patterns", "Layer imports", "Verdict",
+        "Secret scan", "Insecure patterns", "Layer imports", "Semantic check",
+        "Result",
     ]  # fmt: skip
-    assert run["steps"][-1]["outcome"] == "fail"
+    assert run["steps"][-1]["outcome"] == "failed"
     assert run["steps"][2]["rules"]["tests.assert-loosened"] == "violated"
     assert all(step["ms"] >= 0 for step in run["steps"])
 
