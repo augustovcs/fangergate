@@ -203,6 +203,7 @@ The clone is deleted after the run, so the diff is stored: changed lines with th
 | `GET /api/v1/files/{id}` | diff, findings and rule trace of one changed file |
 | `POST /api/v1/runs/{id}/events` | events from the agent workflow |
 | `GET /api/v1/rules` | loaded rules |
+| `GET`, `PUT /api/v1/repos/{owner}/{repo}/notes` | your notes about a repository for the review: `{"notes": "..."}`, 4000 characters at most |
 
 The `/api/v1` routes use a bearer token, and the service listens only on your machine.
 
