@@ -2,7 +2,6 @@
 
 import ast
 import copy
-from collections import Counter
 from dataclasses import dataclass
 
 _EXACT, _PARTIAL, _VAGUE, _NOTHING = 3, 2, 1, 0
@@ -25,6 +24,7 @@ class Assertion:
     tolerance: tuple  # looseness values; a str when it cannot be computed
     strength: int
     node: ast.AST
+    context: frozenset = frozenset()  # why it may not run, or not fail
 
 
 def constants(module: ast.Module) -> dict[str, ast.expr]:
@@ -38,75 +38,158 @@ def constants(module: ast.Module) -> dict[str, ast.expr]:
 
 
 def asserts(function: ast.AST, names: dict[str, ast.expr]) -> list[Assertion]:
-    """Every assertion inside a function."""
-    found = []
+    """Every assertion inside a function, with what stands between it and failing."""
+    found: list[Assertion] = []
 
-    def add(node: ast.AST, strength: int, shown: ast.AST) -> None:
+    def add(node: ast.AST, strength: int, shown: ast.AST, context: frozenset) -> None:
         shape, tolerance = _split_tolerance(node, names)
-        found.append(Assertion(shape, tolerance, strength, shown))
+        found.append(Assertion(shape, tolerance, strength, shown, context))
 
-    for node in ast.walk(function):
+    def expressions(node: ast.AST, context: frozenset) -> None:
         if isinstance(node, ast.Assert):
             for part in _conjuncts(node.test):
                 shown = ast.Assert(part)
                 ast.copy_location(shown, node)
-                add(part, _strength(part), shown)
-        elif isinstance(node, ast.Call):
-            name = dotted(node).rsplit(".", 1)[-1]
+                add(part, _strength(part), shown, context)
+        for call in ast.walk(node):
+            if not isinstance(call, ast.Call):
+                continue
+            name = dotted(call).rsplit(".", 1)[-1]
             if name in ("raises", "assertRaises", "assertRaisesRegex"):
-                strength = _raises_strength(name, node)
-            elif name in ("assertTrue", "assertFalse") and node.args:
-                strength = _strength(node.args[0])
+                strength = _raises_strength(name, call)
+            elif name in ("assertTrue", "assertFalse") and call.args:
+                strength = _strength(call.args[0])
             elif name.startswith(("assert", "assert_")):
                 strength = _CALL_STRENGTH.get(name, _PARTIAL)
             else:
                 continue
-            add(node, strength, node)
+            add(call, strength, call, context)
+
+    def block(body: list[ast.stmt], context: frozenset) -> None:
+        for node in body:
+            match node:
+                case ast.If(test=test):
+                    expressions(test, context)
+                    block(node.body, context | _when(test, True))
+                    block(node.orelse, context | _when(test, False))
+                    if _leaves(node):
+                        label = f"after a conditional return under `{show(test)}`"
+                        context = context | {(ast.dump(test), label)}
+                case ast.While(test=ast.Constant(value=value)) if not value:
+                    block(node.body, context | _NEVER)
+                case ast.For(iter=ast.List(elts=[]) | ast.Tuple(elts=[])):
+                    block(node.body, context | _NEVER)
+                case ast.For() | ast.AsyncFor() | ast.While():
+                    expressions(getattr(node, "iter", None) or node.test, context)
+                    block(node.body + node.orelse, context)
+                case ast.With() | ast.AsyncWith():
+                    for item in node.items:
+                        expressions(item.context_expr, context)
+                    hidden = any(_hides(item.context_expr) for item in node.items)
+                    block(node.body, context | _SWALLOWED if hidden else context)
+                case ast.Try() | ast.TryStar():
+                    caught = any(_catches(handler) for handler in node.handlers)
+                    block(node.body, context | _SWALLOWED if caught else context)
+                    for handler in node.handlers:
+                        block(handler.body, context | {("except", "only in an except")})
+                    block(node.orelse + node.finalbody, context)
+                case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+                    block(node.body, context)
+                case ast.Match():
+                    expressions(node.subject, context)
+                    for case in node.cases:
+                        guard = (ast.dump(case.pattern), "only in one match case")
+                        block(case.body, context | {guard})
+                case _:
+                    expressions(node, context)
+                    if _stops(node):
+                        context = context | {("stop", "after an early return")}
+
+    block(function.body, frozenset())
     return found
+
+
+_NEVER = frozenset({("never", "inside a block that never runs")})
+_SWALLOWED = frozenset({("swallowed", "where its failure is swallowed")})
+_BROAD = {"AssertionError", "Exception", "BaseException"}
+
+
+def _when(test: ast.expr, holds: bool) -> frozenset:
+    if isinstance(test, ast.Constant):
+        return frozenset() if bool(test.value) is holds else _NEVER
+    label = f"only if `{show(test)}`" + ("" if holds else " is false")
+    return frozenset({(f"{holds} {ast.dump(test)}", label)})
+
+
+def _stops(node: ast.stmt) -> bool:
+    if isinstance(node, ast.Return):
+        return True
+    # Skips are not here: tests.skipped already reports a new one.
+    return isinstance(node, ast.Expr) and dotted(node.value) in ("pytest.exit", "sys.exit")
+
+
+def _leaves(node: ast.If) -> bool:
+    return any(isinstance(n, ast.stmt) and _stops(n) for n in ast.walk(node))
+
+
+def _catches(handler: ast.ExceptHandler) -> bool:
+    """An except that keeps a failed assert from failing the test."""
+    types = getattr(handler.type, "elts", [handler.type])
+    broad = handler.type is None or any(dotted(t) in _BROAD for t in types if t)
+    return broad and not any(isinstance(n, ast.Raise) for n in ast.walk(handler))
+
+
+def _hides(expr: ast.expr) -> bool:
+    if not isinstance(expr, ast.Call):
+        return False
+    name = dotted(expr).rsplit(".", 1)[-1]
+    if name not in ("suppress", "raises", "assertRaises"):
+        return False
+    return any(dotted(arg) in _BROAD for arg in expr.args)
 
 
 def loosened(
     before: list[Assertion], after: list[Assertion]
 ) -> list[tuple[str, str, int]]:
     """(reason, evidence, line) for each assertion made weaker; line 0 if gone."""
+    gone, added, found = list(before), list(after), []
 
-    def identity(a: Assertion) -> tuple:
-        return a.shape, a.tolerance
+    def take(old: Assertion, same) -> Assertion | None:
+        new = next((a for a in added if same(old, a)), None)
+        if new is not None:
+            added.remove(new)
+            gone.remove(old)
+        return new
 
-    same = Counter(map(identity, before)) & Counter(map(identity, after))
-    gone, added = _without(before, same, identity), _without(after, same, identity)
-    found, left = [], []
-    for old in gone:
-        new = next((a for a in added if a.shape == old.shape), None)
-        if new is None:
-            left.append(old)
-            continue
-        added.remove(new)
-        looser = _compare_tolerance(old.tolerance, new.tolerance)
-        if looser:
-            evidence = f"{show(old.node)} became {show(new.node)}"
-            found.append((looser, evidence, new.node.lineno))
-    left.sort(key=lambda a: -a.strength)
+    def identical(a: Assertion, b: Assertion) -> bool:
+        return (a.shape, a.tolerance) == (b.shape, b.tolerance)
+
+    for old in list(gone):
+        take(old, lambda a, b: identical(a, b) and b.context <= a.context)
+    for old in list(gone):
+        if new := take(old, identical):
+            why = ", ".join(sorted(label for _, label in new.context - old.context))
+            evidence = f"{show(new.node)} is now {why}"
+            found.append(("violated", evidence, new.node.lineno))
+    for old in list(gone):
+        if new := take(old, lambda a, b: a.shape == b.shape and b.context <= a.context):
+            if looser := _compare_tolerance(old.tolerance, new.tolerance):
+                evidence = f"{show(old.node)} became {show(new.node)}"
+                found.append((looser, evidence, new.node.lineno))
+
+    def worth(new: Assertion, old: Assertion) -> int:
+        return new.strength if new.context <= old.context else _NOTHING
+
+    gone.sort(key=lambda a: -a.strength)
     added.sort(key=lambda a: -a.strength)
-    for index, old in enumerate(left):
+    for index, old in enumerate(gone):
         if index >= len(added):
             found.append(("violated", f"{show(old.node)} was removed", 0))
-        elif added[index].strength < old.strength:
+        elif worth(added[index], old) < old.strength:
             new = added[index]
             evidence = f"{show(old.node)} became {show(new.node)}"
             found.append(("violated", evidence, new.node.lineno))
     return found
-
-
-def _without(items: list, same: Counter, identity) -> list:
-    remaining = Counter(same)
-    rest = []
-    for item in items:
-        if remaining[identity(item)]:
-            remaining[identity(item)] -= 1
-        else:
-            rest.append(item)
-    return rest
 
 
 def _compare_tolerance(old: tuple, new: tuple) -> str:
