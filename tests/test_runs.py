@@ -1,0 +1,47 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from fangergate.api.app import create_app
+
+PR = "https://github.com/octo/repo/pull/7"
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("FANGERGATE_API_TOKEN", "t")
+    return TestClient(create_app(), headers={"Authorization": "Bearer t"})
+
+
+def test_created_run_can_be_read_back(client):
+    created = client.post("/api/v1/runs", json={"pr_url": PR})
+    assert created.status_code == 202
+    run = client.get(f"/api/v1/runs/{created.json()['id']}").json()
+    assert (run["pr_url"], run["ruleset"], run["verdict"]) == (PR, "default", None)
+    assert run["created_at"].endswith("Z")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"pr_url": "http://github.com/octo/repo/pull/7"},
+        {"pr_url": "https://github.com.evil.com/octo/repo/pull/7"},
+        {"pr_url": "https://user:pw@github.com/octo/repo/pull/7"},
+        {"pr_url": "https://github.com/octo/../pull/7"},
+        {"pr_url": "https://github.com/octo/repo/pull/0"},
+        {"pr_url": PR + "/files"},
+        {"pr_url": PR + "\n"},
+        {"pr_url": PR, "ruleset": "other"},
+        {},
+    ],
+)
+def test_bad_request_is_422(client, body):
+    assert client.post("/api/v1/runs", json=body).status_code == 422
+
+
+def test_unknown_run_is_404(client):
+    assert client.get("/api/v1/runs/nope").status_code == 404
+
+
+def test_runs_need_a_token(client):
+    response = client.post("/api/v1/runs", json={"pr_url": PR}, headers={"Authorization": ""})
+    assert response.status_code == 401

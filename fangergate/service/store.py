@@ -1,0 +1,52 @@
+"""Runs in SQLite."""
+
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import asdict
+
+from fangergate.domain.run import ChangedFile, Run, Status
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+  id          TEXT PRIMARY KEY,
+  pr_url      TEXT NOT NULL,
+  ruleset     TEXT NOT NULL,
+  status      TEXT NOT NULL,
+  base_sha    TEXT,
+  head_sha    TEXT,
+  files       TEXT,
+  error       TEXT,
+  created_at  TEXT NOT NULL,
+  finished_at TEXT
+)
+"""
+
+
+class RunStore:
+    # One connection per call: requests and background work use different threads.
+    def __init__(self, path: str):
+        self.path = path
+        self._execute(_SCHEMA)
+
+    def _execute(self, sql: str, values: tuple | dict = ()) -> list[sqlite3.Row]:
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.row_factory = sqlite3.Row
+            return connection.execute(sql, values).fetchall()
+
+    def save(self, run: Run) -> None:
+        row = asdict(run) | {"files": json.dumps([asdict(f) for f in run.files])}
+        columns = ", ".join(row)
+        placeholders = ", ".join(f":{name}" for name in row)
+        self._execute(
+            f"INSERT OR REPLACE INTO runs ({columns}) VALUES ({placeholders})", row
+        )
+
+    def get(self, run_id: str) -> Run | None:
+        rows = self._execute("SELECT * FROM runs WHERE id = ?", (run_id,))
+        if not rows:
+            return None
+        row = dict(rows[0])
+        row["status"] = Status(row["status"])
+        row["files"] = [ChangedFile(**f) for f in json.loads(row["files"] or "[]")]
+        return Run(**row)
