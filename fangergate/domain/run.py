@@ -43,3 +43,4 @@ class Run:
     dedup_key: str | None = None
     verdict: str | None = None  # pass | fail | error, set when the run ends
     violations: list[Violation] = field(default_factory=list)
+    skipped_rules: list[str] = field(default_factory=list)  # not applicable here

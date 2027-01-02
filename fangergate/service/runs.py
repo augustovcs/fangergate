@@ -69,12 +69,13 @@ def _execute(store: RunStore, run: Run) -> None:
             run = replace(run, base_sha=base, head_sha=head)
         url = f"https://github.com/{owner}/{repo}.git"
         changes = workspace.read_changes(url, number, base, head, token)
-        violations = ruleset.evaluate(changes)
+        violations, skipped = ruleset.evaluate(f"{owner}/{repo}", changes)
         run = replace(
             run,
             status=Status.DONE,
             files=[change.file for change in changes],
             violations=violations,
+            skipped_rules=skipped,
             verdict="fail" if violations else "pass",
         )
     except github.RunError as error:
