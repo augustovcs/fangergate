@@ -54,6 +54,11 @@ class _Review:
     def __init__(self, client, settings: Settings, redact: Callable[[str], str], tools):
         self.client, self.settings, self.redact, self.tools = client, settings, redact, tools
         self.used = 0  # input tokens of the current chunk
+        self.passes: dict[str, dict] = {}  # what each pass did, over all chunks
+
+    def count(self, role: str, what: str, number: int = 1) -> None:
+        done = self.passes.setdefault(role, {"calls": 0, "reused": 0, "count": 0})
+        done[what] += number
 
     def _send(self, role: str, model: str, request: dict) -> tuple[dict, Callable]:
         """One call, or its stored answer. Returns the answer and how to mark it invalid."""
@@ -62,11 +67,13 @@ class _Review:
         if not self.settings.force:
             stored = ledger.reusable(key)
             if stored is not None:
+                self.count(role, "reused")
                 return json.loads(stored), lambda: None
         try:
             with ledger.call(
                 model, role, text, MAX_OUTPUT[role], prompts.VERSION, key
             ) as entry:
+                self.count(role, "calls")
                 try:
                     answer = self.client.converse(request)
                 except Failure as failure:
@@ -201,9 +208,15 @@ def review(
     lookup: schema.Lookup,
     redact: Callable[[str], str] = lambda text: text,
     tools=None,
+    passes: dict | None = None,
 ) -> list[schema.Finding]:
-    """The findings that survive the three passes. Raises Failure."""
+    """The findings that survive the three passes. Raises Failure.
+
+    `passes` is filled as the passes run, so it says how far a failed review got.
+    """
     work = _Review(client, settings, redact, tools)
+    if passes is not None:
+        work.passes = passes
     kept: list[schema.Finding] = []
     for chunk in chunks:
         work.used = 0
@@ -212,6 +225,7 @@ def review(
             "finder", settings.model, prompts.system("finder", chunk.languages), data,
             schema.REPORT_FINDINGS, lambda a: schema.check_findings(a, lookup), tools,
         )  # fmt: skip
+        work.count("finder", "count", len(found))
         if not found:
             continue
         ids = range(len(found))
@@ -225,5 +239,7 @@ def review(
             data + "\n" + redact(candidates(found, lookup, refuted)), schema.REPORT_JUDGEMENT,
             lambda a: schema.check_verdicts(a, "supported", ids),
         )  # fmt: skip
+        work.count("refuter", "count", sum(refuted.values()))
+        work.count("judge", "count", sum(supported.values()))
         kept += [f for n, f in enumerate(found) if supported[n] and f not in kept]
     return kept

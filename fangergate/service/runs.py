@@ -114,6 +114,8 @@ def _execute(store: RunStore, run: Run, directory: str, force: bool) -> None:
         if review.disabled:
             skipped = [*skipped, llm.CHECK]
         done(review.outcome, "Result")
+        if not review.disabled:
+            trace.steps[-1] |= {"passes": review.passes, "omitted": review.omitted}
         violations = [
             replace(v, evidence=views.redact(v.evidence, trace.secrets))
             for v in [*violations, *review.violations]

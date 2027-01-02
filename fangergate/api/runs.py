@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, field_validator
 
+from fangergate.domain.catalog import source_of
 from fangergate.domain.run import Run
 from fangergate.service import ledger
 from fangergate.service.github import parse_pr_url
@@ -48,20 +49,28 @@ def add_run_routes(router: APIRouter) -> None:
         body = asdict(find(run_id, request))
         del body["dedup_key"], body["violations"]
         body["cost_usd"] = ledger.run_cost(run_id)
+        body["llm_calls"] = ledger.run_calls(run_id)
         return body
 
     @router.get("/runs/{run_id}/violations")
     def get_violations(run_id: str, request: Request) -> dict:
         run = find(run_id, request)
         # A null result means not audited yet: an empty list is not a pass.
-        return {"result": run.result, "violations": run.violations}
+        found = [asdict(v) | {"source": source_of(v.rule_id)} for v in run.violations]
+        return {"result": run.result, "violations": found}
 
     @router.get("/files/{file_id}")
     def get_file(file_id: str, request: Request) -> dict:
         data = request.app.state.store.get_file(file_id)
         if data is None:
             raise HTTPException(404, "File not found")
+        for finding in data["findings"]:
+            finding["source"] = source_of(finding["rule_id"])
         return data
+
+    @router.get("/spend")
+    def get_spend() -> dict:
+        return {"providers": ledger.spend()}
 
     @router.get("/rules")
     def get_rules() -> dict:

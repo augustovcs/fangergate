@@ -37,6 +37,8 @@ class Outcome:
     disabled: bool = False
     findings: list = field(default_factory=list)  # schema.Finding, as the judge left them
     failure: str = ""  # a key of catalog.FAILURES when it did not finish
+    passes: dict = field(default_factory=dict)  # role -> calls, reused, count
+    omitted: list[str] = field(default_factory=list)  # left out or not analysed
 
 
 def _not_completed(kind: str) -> Violation:
@@ -82,15 +84,21 @@ def check(
         redact = lambda text: views.redact(text, found_secrets)
         step = "internal"
         chunks = prompts.chunks(changes, context, description, commits)
+        left_out = chunks[-1].omitted if chunks else []
+        unread = [
+            f"{c.file.path}: {c.unreadable or 'binary file'}, not analysed"
+            for c in changes
+            if c.unreadable or b"\0" in (c.base or b"") + (c.head or b"")
+        ]
+        outcome.omitted = [redact(text) for text in [*unread, *left_out]]
         lookup = engine.lookup_for(changes, description, commits, read)
         settings = engine.Settings(model, check_model, head_sha, force)
-        findings = engine.review(client, settings, chunks, lookup, redact, tools)
+        findings = engine.review(client, settings, chunks, lookup, redact, tools, outcome.passes)
         outcome.findings = findings
         outcome.violations = [engine.violation(f, lookup, redact) for f in findings]
         outcome.outcome = f"{len(findings)} findings in {len(chunks)} calls per pass"
-        left_out = len(chunks[-1].omitted) if chunks else 0
         if left_out:
-            outcome.outcome += f", {left_out} context items left out"
+            outcome.outcome += f", {len(left_out)} context items left out"
     except Failure as failure:
         outcome.failure = failure.kind
         outcome.violations = [_not_completed(failure.kind)]
