@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import asdict
 
-from fangergate.domain.run import ChangedFile, Run, Status
+from fangergate.domain.run import ChangedFile, Run, Status, Violation
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 # Columns added after the first release: older volumes get them on startup.
-_ADDED = ("dedup_key", "verdict")
+_ADDED = ("dedup_key", "verdict", "violations")
 
 # A run that errored was not audited, so the same head may be tried again.
 _DEDUP = (
@@ -49,7 +49,8 @@ class RunStore:
             return connection.execute(sql, values).fetchall()
 
     def save(self, run: Run) -> None:
-        row = asdict(run) | {"files": json.dumps([asdict(f) for f in run.files])}
+        row = asdict(run)
+        row |= {name: json.dumps(row[name]) for name in ("files", "violations")}
         columns = ", ".join(row)
         placeholders = ", ".join(f":{name}" for name in row)
         updates = ", ".join(f"{name} = excluded.{name}" for name in row)
@@ -81,4 +82,7 @@ class RunStore:
         row = dict(rows[0])
         row["status"] = Status(row["status"])
         row["files"] = [ChangedFile(**f) for f in json.loads(row["files"] or "[]")]
+        row["violations"] = [
+            Violation(**v) for v in json.loads(row["violations"] or "[]")
+        ]
         return Run(**row)

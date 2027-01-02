@@ -38,6 +38,19 @@ def test_bad_request_is_422(client, body):
     assert client.post("/api/v1/runs", json=body).status_code == 422
 
 
+def test_violations_of_a_run(client):
+    run_id = client.post("/api/v1/runs", json={"pr_url": PR}).json()["id"]
+    body = client.get(f"/api/v1/runs/{run_id}/violations").json()
+    assert body == {"verdict": "error", "violations": []}
+    assert client.get("/api/v1/runs/nope/violations").status_code == 404
+
+
+def test_rules_of_the_default_ruleset(client):
+    body = client.get("/api/v1/rules").json()
+    assert body["ruleset"] == "default"
+    assert "tests.assert-loosened" in [rule["id"] for rule in body["rules"]]
+
+
 def test_unknown_run_is_404(client):
     assert client.get("/api/v1/runs/nope").status_code == 404
 

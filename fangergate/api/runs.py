@@ -6,8 +6,9 @@ from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, field_validator
 
+from fangergate.domain.run import Run
 from fangergate.service.github import parse_pr_url
-from fangergate.service.runs import create_run, execute_run
+from fangergate.service.runs import create_run, default_rules, execute_run
 
 
 class NewRun(BaseModel):
@@ -29,11 +30,24 @@ def add_run_routes(router: APIRouter) -> None:
         tasks.add_task(execute_run, store, run)
         return {"id": run.id, "status": run.status}
 
-    @router.get("/runs/{run_id}")
-    def get_run(run_id: str, request: Request) -> dict:
+    def find(run_id: str, request: Request) -> Run:
         run = request.app.state.store.get(run_id)
         if run is None:
             raise HTTPException(404, "Run not found")
-        body = asdict(run)
-        del body["dedup_key"]
+        return run
+
+    @router.get("/runs/{run_id}")
+    def get_run(run_id: str, request: Request) -> dict:
+        body = asdict(find(run_id, request))
+        del body["dedup_key"], body["violations"]
         return body
+
+    @router.get("/runs/{run_id}/violations")
+    def get_violations(run_id: str, request: Request) -> dict:
+        run = find(run_id, request)
+        # A null verdict means not audited yet: an empty list is not a pass.
+        return {"verdict": run.verdict, "violations": run.violations}
+
+    @router.get("/rules")
+    def get_rules() -> dict:
+        return {"ruleset": "default", "rules": default_rules()}

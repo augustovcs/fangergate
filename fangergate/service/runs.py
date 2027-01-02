@@ -6,9 +6,10 @@ import sqlite3
 import threading
 import traceback
 import uuid
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 
+from fangergate.checks import ruleset
 from fangergate.domain.run import Run, Status
 from fangergate.service import github, workspace
 from fangergate.service.status import publish_status
@@ -17,6 +18,10 @@ from fangergate.service.store import RunStore
 
 def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def default_rules() -> list[dict]:
+    return [asdict(rule) for rule in ruleset.RULES]
 
 
 def create_run(store: RunStore, pr_url: str, ruleset: str) -> Run:
@@ -63,8 +68,15 @@ def _execute(store: RunStore, run: Run) -> None:
             base, head = github.fetch_pr_commits(owner, repo, number, token)
             run = replace(run, base_sha=base, head_sha=head)
         url = f"https://github.com/{owner}/{repo}.git"
-        files = workspace.changed_files(url, number, base, head, token)
-        run = replace(run, status=Status.DONE, files=files)
+        changes = workspace.read_changes(url, number, base, head, token)
+        violations = ruleset.evaluate(changes)
+        run = replace(
+            run,
+            status=Status.DONE,
+            files=[change.file for change in changes],
+            violations=violations,
+            verdict="fail" if violations else "pass",
+        )
     except github.RunError as error:
         run = replace(run, status=Status.ERROR, error=str(error))
     except Exception as error:
