@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from fangergate.domain.rule import Change, Rule, not_verifiable, violated
 from fangergate.domain.run import Violation
+from fangergate.domain.trace import Trace
 
 FORBIDDEN = Rule(
     "architecture.forbidden-import", "No new import from a layer to a higher one"
@@ -19,7 +20,9 @@ CONTRACTS: dict[str, dict] = tomllib.loads(
 )
 
 
-def check(contract: dict, changes: list[Change]) -> list[Violation]:
+def check(
+    contract: dict, changes: list[Change], trace: Trace | None = None
+) -> list[Violation]:
     root, layers = contract["root"], contract["layers"]
     package = PurePosixPath(root).name
     found = []
@@ -44,6 +47,10 @@ def check(contract: dict, changes: list[Change]) -> list[Violation]:
             why = "the file could not be parsed"
             found.append(not_verifiable(FORBIDDEN.id, path, why))
             continue
+        if trace is not None:
+            added = len(new.keys() - old.keys())
+            what = f"{len(new)} imports read as layer {layer}, {added} of them new"
+            trace.note(FORBIDDEN.id, path, what)
         for name in new.keys() - old.keys():
             parts = name.split(".")
             if len(parts) < 2 or parts[0] != package or parts[1] not in layers:
