@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 
 from fangergate.domain.context import Context, ContextPart
 from fangergate.domain.rule import Change
+from fangergate.service.llm.schema import COMMITS, DESCRIPTION
 
 _DIR = Path(__file__).parent / "prompts"
 VERSION = "v1-" + hashlib.sha256(
@@ -22,8 +23,6 @@ _LANGUAGES = {
     ".hpp": "c_cpp", ".hh": "c_cpp", ".rb": "ruby", ".php": "php",
 }  # fmt: skip
 
-DESCRIPTION = "PR_DESCRIPTION"
-COMMITS = "COMMIT_MESSAGES"
 CHUNK_TOKENS = 20_000  # of pull request data: three passes stay under 80k
 CHARS_PER_TOKEN = 3
 MAX_CLAIMS = 12_000  # characters, each of description and commit messages

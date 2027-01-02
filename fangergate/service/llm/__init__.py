@@ -35,6 +35,8 @@ class Outcome:
     model: str | None = None
     prompt_version: str | None = None
     disabled: bool = False
+    findings: list = field(default_factory=list)  # schema.Finding, as the judge left them
+    failure: str = ""  # a key of catalog.FAILURES when it did not finish
 
 
 def _not_completed(kind: str) -> Violation:
@@ -83,12 +85,14 @@ def check(
         lookup = engine.lookup_for(changes, description, commits, read)
         settings = engine.Settings(model, check_model, head_sha, force)
         findings = engine.review(client, settings, chunks, lookup, redact, tools)
+        outcome.findings = findings
         outcome.violations = [engine.violation(f, lookup, redact) for f in findings]
         outcome.outcome = f"{len(findings)} findings in {len(chunks)} calls per pass"
         left_out = len(chunks[-1].omitted) if chunks else 0
         if left_out:
             outcome.outcome += f", {left_out} context items left out"
     except Failure as failure:
+        outcome.failure = failure.kind
         outcome.violations = [_not_completed(failure.kind)]
         outcome.outcome = f"not completed: {failure.kind}"
     except Exception as error:
@@ -99,6 +103,7 @@ def check(
             "".join(traceback.format_tb(error.__traceback__)),
         )
         kind = "context" if step == "context" else "internal"
+        outcome.failure = kind
         outcome.violations = [_not_completed(kind)]
         outcome.outcome = f"not completed: {kind}"
     return outcome

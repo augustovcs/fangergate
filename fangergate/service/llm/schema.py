@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from fangergate.domain.catalog import REASONS
 
 MAX_SPAN = 40  # lines one finding may cite
+# Reserved paths: the description and the commit messages are not files.
+DESCRIPTION = "PR_DESCRIPTION"
+COMMITS = "COMMIT_MESSAGES"
+# Only these codes can be about the text alone: every other one needs code.
+_TEXT_CODES = ("meta.prompt-injection", "claim.not-in-diff", "claim.contradicts-diff")
 _KEYS = {"code", "path", "line_start", "line_end", "side"}
 _SIDES = ("head", "base")
 
@@ -101,6 +106,8 @@ def _problem(item: object, lookup: Lookup) -> str:
         return "line_start and line_end must be integers, 1 <= line_start <= line_end"
     if end - start >= MAX_SPAN:
         return f"cites more than {MAX_SPAN} lines"
+    if item["path"] in (DESCRIPTION, COMMITS) and item["code"] not in _TEXT_CODES:
+        return "this code must cite a file of the repository"
     lines = lookup(item["path"], item["side"]) if isinstance(item["path"], str) else None
     if lines is None:
         return "no such file on that side"

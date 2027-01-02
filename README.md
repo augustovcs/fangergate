@@ -16,7 +16,7 @@ Coding agents now write pull requests and review them too. FangerGate audits tha
 
 It is meant for teams, or single developers, who let agents open and review pull requests and need proof that the rules were followed.
 
-> **Status:** in development. Pull requests get a verdict from the static rules of stage 1. The sections below also describe what is not built yet; the [roadmap](#roadmap) says which is which.
+> **Status:** in development. Pull requests get a result from the static rules of stage 1 and an LLM check. The sections below also describe what is not built yet; the [roadmap](#roadmap) says which is which.
 
 ## Quick start
 
@@ -88,9 +88,9 @@ from fangergate.api import routes  # domain must not import api
 
 1. **Without executing code** (rules on the text of the change). Built; see below.
 2. **With code execution**: tests, mutants and a sandbox ([#10](https://github.com/augustovcs/fangergate/issues/10)). Not built.
-3. **An LLM on top of the code**, through AWS Bedrock, for what rules cannot decide. Not built.
+3. **An LLM on top of the code**, through AWS Bedrock, for what rules cannot decide. Built; see [the semantic check](#the-semantic-check).
 
-The verdict judges the pull request. FangerGate never changes its code.
+The result judges the pull request. FangerGate never changes its code.
 
 ### What stage 1 checks today
 
@@ -113,7 +113,7 @@ The test rules read Python only. A file a rule does understand but cannot read o
 
 ### Gaps stage 1 leaves open
 
-These are known and not covered. They are left for the LLM stage, which is not built.
+These are gaps of the rules. The LLM check looks for the first one and for insecure code, without a guarantee; the others stay open.
 
 - A changed expected value: `== 90` to `== 0` passes.
 - Layer rules for other repositories: only FangerGate has a contract, and adding one means editing `layers.toml` and rebuilding the image.
@@ -121,7 +121,7 @@ These are known and not covered. They are left for the LLM stage, which is not b
 - Insecure patterns outside the short list. YAML (CI workflows included), Dockerfiles and other configuration are not analysed at all.
 - Secrets inside archives or binary files, and in commit messages.
 
-A `pass` says nothing about any of these.
+A `passed` from the rules says nothing about any of these.
 
 ## How it works
 
@@ -129,34 +129,61 @@ A `pass` says nothing about any of these.
   <img src="docs/assets/how-it-works.png" alt="Pull request, evidence, checks and verdict, with the input and output of each step" width="100%">
 </p>
 
-Rules that tests and scanners cannot decide go to a **semantic check**. It approves only when it can point to the evidence in the code. When in doubt, it fails.
+Rules that tests and scanners cannot decide go to the semantic check.
 
-### The verdict
+### The result
 
 | Result | Meaning |
 |---|---|
-| `pass` | every rule in the ruleset was verified and met |
-| `fail` | a rule was broken (`violated`) or could not be confirmed (`not_verifiable`) |
-| `error` | FangerGate itself failed; there is no verdict and the merge stays blocked |
+| `passed` | no finding of severity 7.0 or higher |
+| `failed` | a finding of severity 7.0 or higher: a rule broken (`violated`) or not confirmed (`not_verifiable`), a model finding, or a semantic check that did not finish |
+| `error` | FangerGate itself failed; there is no result and the merge stays blocked |
 
-A rule that cannot be checked at all is refused when the ruleset loads.
+The severity of each code is fixed in [`fangergate/domain/catalog.py`](fangergate/domain/catalog.py). A database made when the field was called `verdict` is converted on startup.
 
-Example of a report:
+Example of `GET /api/v1/runs/{id}/violations`:
 
 ```json
 {
-  "verdict": "fail",
+  "result": "failed",
   "violations": [
     {
       "rule_id": "tests.assert-loosened",
       "file": "tests/test_order.py",
       "line": 14,
       "reason": "violated",
-      "evidence": "assert total == 90 became assert total > 0"
+      "evidence": "assert total == 90 became assert total > 0",
+      "severity": 8.0
     }
   ]
 }
 ```
+
+### The semantic check
+
+Every run sends the change to a model in three passes: a finder proposes findings, a refuter tries to disprove them and a judge keeps only those the cited code demonstrates. It looks for tests that do not test, claims of the description or commits that the diff does not support, bugs, security problems and instructions aimed at an AI reviewer. Style and architecture are out of scope.
+
+- The model answers in a fixed schema. An unknown code, or a file or line that does not exist, is rejected and asked again once. The panel shows catalogue text and the cited code, never the model's words.
+- **It fails closed.** No credentials, an exhausted budget, a refusal, a timeout or an invalid answer adds `llm.not-completed` (severity 10.0) and the pull request fails.
+- `FANGERGATE_LLM_PROVIDER=off` is the only way to skip it, and the run lists `llm.review` as skipped.
+- Large pull requests are split into several calls, at most 80k input tokens each across the three passes.
+- Cost caps, checked before every call against its worst case: USD 0.50 per pull request, 3 per UTC day, 80 in total.
+- Every call is stored in the `llm_calls` table with its prompt and answer (secrets gitleaks recognises replaced), tokens, cost and duration. The same head, prompt version and model reuse the stored answer; `"force": true` on `POST /api/v1/runs` calls again.
+- The prompts are in [`fangergate/service/llm/prompts`](fangergate/service/llm/prompts), one guide per language. Their hash is the prompt version of a run.
+
+| Variable | Default | |
+|---|---|---|
+| `FANGERGATE_LLM_PROVIDER` | `bedrock` | or `off` |
+| `FANGERGATE_LLM_MODEL` | `us.amazon.nova-2-lite-v1:0` | finder; `us.anthropic.claude-sonnet-4-6` and `us.anthropic.claude-haiku-4-5-20251001-v1:0` also have prices |
+| `FANGERGATE_LLM_CHECK_MODEL` | the finder's | refuter and judge |
+
+For local use, write temporary credentials of a role that may invoke the models into `aws.env`, which compose reads, and restart the container when they expire (one hour by default):
+
+```bash
+python scripts/aws_role_env.py --role-arn arn:aws:iam::<account>:role/<role> --profile <profile>
+```
+
+`python -m fangergate.service.llm` runs the passes over the [evaluation cases](evals/README.md), through the provider or by hand.
 
 ## Checks and tools
 
@@ -177,7 +204,7 @@ Pull requests enter by themselves through `POST /webhooks/github`. Set `FANGERGA
 
 The webhook is not registered on GitHub yet, and the service listens only on your machine. `POST /api/v1/runs` remains for manual testing.
 
-With `FANGERGATE_PUBLISH_STATUS=1`, the verdict of a webhook run is published as a `fangergate` commit status on the head commit. It is off by default and has not been tried against GitHub.
+With `FANGERGATE_PUBLISH_STATUS=1`, the result of a webhook run is published as a `fangergate` commit status on the head commit. It is off by default and has not been tried against GitHub.
 
 ## Web panel
 
@@ -187,7 +214,7 @@ Outside Docker, build the script first with `tsc -p web`.
 
 ## Panel
 
-`http://localhost:8000/` lists the runs. A run shows its verdict, violations, changed files and the ordered steps with their duration. Each changed file opens on its own page (`/<name>/<id>`) with the diff, each finding on its line, and for every rule what it examined in that file.
+`http://localhost:8000/` lists the runs. A run shows its result, violations, changed files and the ordered steps with their duration. Each changed file opens on its own page (`/<name>/<id>`) with the diff, each finding on its line, and for every rule what it examined in that file.
 
 The clone is deleted after the run, so the diff is stored: changed lines with three lines around them, at most 2000 rows per file, 500 characters per line and 2 million characters per run; the page says when something was cut. Lines holding a secret that gitleaks recognises are replaced before they are stored. **A secret it does not recognise is stored with the code**, in the SQLite volume, behind the token. Runs made before this view have no file pages.
 
@@ -197,8 +224,8 @@ The clone is deleted after the run, so the diff is stored: changed lines with th
 |---|---|
 | `POST /webhooks/github` | GitHub `pull_request` events, signed |
 | `GET /api/v1/runs` | latest 100 runs |
-| `POST /api/v1/runs` | manual testing: `{"pr_url": "...", "ruleset": "..."}` |
-| `GET /api/v1/runs/{id}` | status, verdict and cost |
+| `POST /api/v1/runs` | manual testing: `{"pr_url": "...", "ruleset": "...", "force": false}` |
+| `GET /api/v1/runs/{id}` | status, result, model, prompt version and model cost |
 | `GET /api/v1/runs/{id}/violations` | rule, file, line, reason and evidence |
 | `GET /api/v1/files/{id}` | diff, findings and rule trace of one changed file |
 | `POST /api/v1/runs/{id}/events` | events from the agent workflow |
@@ -227,17 +254,18 @@ A layer imports only the layers below it, and a test enforces that.
 - [x] FastAPI skeleton: health, auth, error format
 - [x] Runs and pull request cloning
 - [x] Automatic intake through a GitHub webhook
-- [x] Stage 1: verdict and weakened-test rules for Python
+- [x] Stage 1: result and weakened-test rules for Python
 - [x] Stage 1: forbidden imports between layers
 - [x] Stage 1: committed secrets (gitleaks)
 - [x] Stage 1: insecure patterns (Semgrep)
 - [ ] Stage 2: run the tests and mutants in a sandbox
 - [ ] Trap pull requests and scorecard
-- [ ] Stage 3: semantic check with AWS Bedrock, reviewer drift, context audit
+- [x] Stage 3: semantic check with AWS Bedrock
+- [ ] Reviewer drift and context audit
 - [x] [Labelled evaluation set](evals/README.md) and scorer
 - [ ] Evaluation of the semantic check on that set
 - [ ] Prompt injection tests
-- [ ] Claim extraction from the PR description
+- [x] Claims of the PR description checked against the diff
 - [ ] Reviewer agent benchmark
 - [ ] MCP server and rule search
 - [ ] TypeScript adapter
@@ -248,7 +276,7 @@ A layer imports only the layers below it, and a test enforces that.
 
 The plan is to run those tests as a separate user with no access to tokens or to FangerGate's data ([#10](https://github.com/augustovcs/fangergate/issues/10)). That is not built yet, and even then a single container is not a full sandbox.
 
-A `pass` means the written rules were met. It does not prove the code is correct.
+A `passed` means no rule was broken and the model found nothing severe. It does not prove the code is correct. With the semantic check on, the code of the pull request is sent to the model provider.
 
 ## License
 

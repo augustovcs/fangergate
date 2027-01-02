@@ -102,7 +102,10 @@ def _execute(store: RunStore, run: Run, directory: str, force: bool) -> None:
             head,
             trace.secrets,
             build=lambda description, commits: (
-                build_context(directory, base, head, description, commits, ""),
+                build_context(
+                    directory, base, head, description, commits,
+                    store.get_notes(f"{owner}/{repo}"),
+                ),
                 RepoTools(directory, base, head),
             ),
             read=lambda path: workspace.read_file(directory, token, head, path),
