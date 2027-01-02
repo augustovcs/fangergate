@@ -1,3 +1,9 @@
+# The panel's TypeScript. Node stays in this stage.
+FROM node:24.14.0-slim AS panel
+RUN npm install -g typescript@5.9.3
+COPY web /src/web
+RUN tsc -p /src/web
+
 FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
@@ -34,6 +40,7 @@ RUN pip install --no-cache-dir --disable-pip-version-check -r requirements-dev.t
 COPY --chown=fangergate:fangergate pyproject.toml ./
 COPY --chown=fangergate:fangergate fangergate ./fangergate
 COPY --chown=fangergate:fangergate tests ./tests
+COPY --from=panel /src/fangergate/api/static/app.js ./fangergate/api/static/
 
 USER fangergate
 EXPOSE 8000

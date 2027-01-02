@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, FastAPI
 
 from fangergate.api.auth import require_token
 from fangergate.api.errors import register_error_handlers
+from fangergate.api.panel import add_panel
 from fangergate.api.runs import add_run_routes
 from fangergate.api.webhooks import webhook_router
 from fangergate.service.runs import now
@@ -42,4 +43,5 @@ def create_app() -> FastAPI:
     add_run_routes(router)
     app.include_router(router)
     app.include_router(webhook_router())
+    add_panel(app)
     return app

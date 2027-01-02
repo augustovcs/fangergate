@@ -1,0 +1,9 @@
+body { font-family: serif; margin: 8px; overflow-wrap: anywhere; }
+h1 a { color: inherit; text-decoration: none; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid black; padding: 2px 6px; text-align: left; vertical-align: top; }
+th { background: #ccc; }
+input, button { border: 1px solid black; border-radius: 0; font: inherit; }
+pre { margin: 0; white-space: pre-wrap; }
+.pass { color: green; }
+.fail, .error { color: red; }

@@ -62,6 +62,14 @@ class RunStore:
             row,
         )
 
+    def latest(self, limit: int = 100) -> list[dict]:
+        rows = self._execute(
+            "SELECT id, pr_url, status, verdict, created_at FROM runs"
+            " ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (limit,),
+        )
+        return [dict(row) for row in rows]
+
     def find_audit(self, dedup_key: str) -> Run | None:
         rows = self._execute(
             "SELECT id FROM runs WHERE dedup_key = ? AND status <> 'error'",
