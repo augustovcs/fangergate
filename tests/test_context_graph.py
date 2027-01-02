@@ -139,3 +139,13 @@ def test_calls_stay_within_a_language_and_test_names_are_specific():
         }
     )
     assert [(e.src, e.dst) for e in built.edges] == [("shop/tests/test_utils.py", "shop/utils.py")]
+
+
+def test_a_changed_file_past_the_cap_is_in_the_head_graph(tmp_path, monkeypatch):
+    monkeypatch.setattr(graph._sources, "__defaults__", (1,))
+    directory = tmp_path / "r"
+    base = make(directory, {"a.py": "def a():\n    pass\n", "z.py": "def z():\n    pass\n"})
+    head = commit(directory, {"z.py": "def z2():\n    pass\n"})
+    built = graph.head_graph(str(directory), graph.base_graph(str(directory), base)[0], base, head)
+    assert list(built.files) == ["a.py", "z.py"]
+    assert built.files["z.py"].symbols[0][1] == "z2"
