@@ -6,6 +6,7 @@ from pathlib import Path
 from fangergate.checks.scanner import run_scanner
 from fangergate.domain.rule import Change, Rule, not_verifiable, violated
 from fangergate.domain.run import Violation
+from fangergate.domain.trace import Trace
 
 SECRET = Rule("security.secret", "The pull request commits no secret, in any commit")
 _CONFIG = str(Path(__file__).parent / "gitleaks.toml")
@@ -17,7 +18,9 @@ _COMMAND = [
 
 
 def check(
-    changes: list[Change], history: list[tuple[str, bytes | None]]
+    changes: list[Change],
+    history: list[tuple[str, bytes | None]],
+    trace: Trace | None = None,
 ) -> list[Violation]:
     """`history` holds every version a commit of the pull request added."""
     found = []
@@ -36,15 +39,26 @@ def check(
             found.append(not_verifiable(SECRET.id, path, why))
     # Final versions first: the same secret is reported where it still is.
     scanned = heads + [(path, content) for path, content in history if content]
-    if not scanned:
-        return found
-    files = {f"{index}.txt": content for index, (_, content) in enumerate(scanned)}
-    report = json.loads(run_scanner(_COMMAND, files) or "[]")
-
+    # The old versions are scanned too: their lines are shown and must be redacted.
     before = [change.base for change in changes if change.base]
+    everything = [content for _, content in scanned] + before
+    if not everything:
+        return found
+    files = {f"{index}.txt": content for index, content in enumerate(everything)}
+    report = json.loads(run_scanner(_COMMAND, files) or "[]")
+    if trace is not None:
+        trace.secrets.update(leak["Secret"] for leak in report)
+        for index, (path, content) in enumerate(scanned):
+            what = f"the final content, {len(content.splitlines())} lines"
+            if index >= len(heads):
+                what = "a version from an earlier commit"
+            trace.note(SECRET.id, path, f"gitleaks scanned {what}")
+
     seen = set()
     for leak in sorted(report, key=lambda leak: int(Path(leak["File"]).stem)):
         index = int(Path(leak["File"]).stem)
+        if index >= len(scanned):
+            continue
         path = scanned[index][0]
         key = (path, leak["RuleID"], leak["Secret"])
         # Already in the files before the change: not this pull request's.

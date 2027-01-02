@@ -1,5 +1,6 @@
 import sqlite3
 import subprocess
+from dataclasses import replace
 
 import pytest
 
@@ -120,7 +121,8 @@ def test_run_ends_done_with_the_files(monkeypatch, tmp_path):
     monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
     monkeypatch.setattr(workspace, "read_changes", lambda *a: (changes, [], frozenset()))
     run = finished_run(tmp_path)
-    assert (run.status, run.files, run.head_sha) == (Status.DONE, files, "head")
+    assert (run.status, run.head_sha) == (Status.DONE, "head")
+    assert [replace(f, id=None) for f in run.files] == files
     assert run.finished_at and run.error is None
     assert (run.verdict, run.violations) == ("pass", [])
 

@@ -16,6 +16,7 @@ class ChangedFile:
     path: str
     change: str  # added | modified | deleted | renamed
     old_path: str | None = None
+    id: str | None = None  # random, set when stored; runs of old versions have none
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Violation:
     line: int  # 0 when no line applies
     reason: str  # violated | not_verifiable
     evidence: str
+    side: str = "new"  # the version `line` counts in: old or new
 
 
 @dataclass(frozen=True)
@@ -44,3 +46,4 @@ class Run:
     verdict: str | None = None  # pass | fail | error, set when the run ends
     violations: list[Violation] = field(default_factory=list)
     skipped_rules: list[str] = field(default_factory=list)  # not applicable here
+    steps: list[dict] = field(default_factory=list)  # what happened, in order

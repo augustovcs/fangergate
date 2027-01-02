@@ -22,6 +22,7 @@ from fangergate.checks.pytest_config import CONFIG_FILES, narrowed
 from fangergate.checks.removed import Codebase
 from fangergate.domain.rule import Change, Rule, not_verifiable, violated
 from fangergate.domain.run import Violation
+from fangergate.domain.trace import Trace
 
 DELETED = Rule(
     "tests.deleted",
@@ -56,8 +57,11 @@ class _Test:
 
 
 def check(
-    changes: list[Change], head_paths: frozenset[str] = frozenset()
+    changes: list[Change],
+    head_paths: frozenset[str] = frozenset(),
+    trace: Trace | None = None,
 ) -> list[Violation]:
+    trace = trace if trace is not None else Trace()
     found: list[Violation] = []
     before: dict[tuple[str, str], _Test] = {}
     after: dict[tuple[str, str], _Test] = {}
@@ -68,6 +72,8 @@ def check(
         old_path = change.file.old_path or path
         if PurePosixPath(path).name in CONFIG_FILES:
             found += _configuration(change, head_paths)
+            if not change.unreadable:
+                trace.note(SKIPPED.id, path, "compared the pytest settings of both versions")
             continue
         if not (_is_support(old_path) or _is_support(path)):
             continue
@@ -81,6 +87,9 @@ def check(
             found += _unknown(path, "the file could not be parsed")
             continue
         support.append((path, base, head))
+        for rule in RULES:
+            sides = "both versions" if base and head else "the new version" if head else "the old version"
+            trace.note(rule.id, path, f"read the syntax tree of {sides}")
 
     # Markers may be defined in one changed file and used in another.
     shared = [
@@ -99,6 +108,8 @@ def check(
             after |= {(path, t.name): t for t in _tests(path, head, path)}
         if PurePosixPath(path).name == "conftest.py" and head:
             found += _conftest(path, base, head)
+            what = "looked for hooks, collect_ignore and skips in conftest.py"
+            trace.note(SKIPPED.id, path, what)
     found += _changed_aliases(support)
 
     used: set[str] = set()
@@ -118,18 +129,30 @@ def check(
             }
             test.helpers = imported | _by_name(test.module)
             used |= {dotted(c).rsplit(".", 1)[-1] for c in ast.walk(test.node) if isinstance(c, ast.Call)}
-    found += _support(support, used)
+    found += _support(support, used, trace)
 
     pairs, deleted = _pair(before, after)
     code = Codebase(changes, head_paths)
+    for old, new in pairs:
+        where = f"{new.name}, lines {new.node.lineno}-{new.node.end_lineno}"
+        trace.note(DELETED.id, new.path, f"{where}: still present")
+        trace.note(SKIPPED.id, new.path, f"{where}: compared skip markers and skip calls")
     for test in deleted:
+        trace.note(
+            DELETED.id, test.path,
+            f"{test.name}, old lines {test.node.lineno}-{test.node.end_lineno}: "
+            "gone, checked whether the code it used is gone too",
+        )  # fmt: skip
         if test.plain and code.removed(test.node, test.module, test.origin, test.method):
             continue  # removed together with the code it tested
         found.append(
-            violated(DELETED.id, test.path, test.node.lineno, f"{test.name} was removed")
+            Violation(
+                DELETED.id, test.path, test.node.lineno, "violated",
+                f"{test.name} was removed", "old",
+            )  # fmt: skip
         )
     for old, new in pairs:
-        found += _compare(old, new)
+        found += _compare(old, new, trace)
     return found
 
 
@@ -200,7 +223,7 @@ def _is_support(path: str) -> bool:
     )
 
 
-def _support(support: list, used: set[str]) -> list[Violation]:
+def _support(support: list, used: set[str], trace: Trace) -> list[Violation]:
     """Helpers and fixtures no changed test calls: compared on their own."""
     heads = {
         name: (node, head)
@@ -221,6 +244,9 @@ def _support(support: list, used: set[str]) -> list[Violation]:
                 continue
             before = asserts(node, constants(base), _by_name(base))
             after = asserts(new, constants(module), _by_name(module)) if new else []
+            if before or after:
+                what = f"{short}: {len(before)} asserts before, {len(after)} after"
+                trace.note(LOOSENED.id, path, what)
             for reason, evidence, line in loosened(before, after):
                 where = line or (new.lineno if new else 0)
                 found.append(
@@ -262,7 +288,7 @@ def _pair(before: dict, after: dict) -> tuple[list, list]:
     return pairs, gone
 
 
-def _compare(old: _Test, new: _Test) -> list[Violation]:
+def _compare(old: _Test, new: _Test, trace: Trace) -> list[Violation]:
     found = []
     line = new.node.lineno
     for key in new.skips.keys() - old.skips.keys():
@@ -281,6 +307,11 @@ def _compare(old: _Test, new: _Test) -> list[Violation]:
         found.append(not_verifiable(SKIPPED.id, new.path, why))
     before = asserts(old.node, constants(old.module), old.helpers)
     after = asserts(new.node, constants(new.module), new.helpers)
+    trace.note(
+        LOOSENED.id, new.path,
+        f"{new.name}, lines {line}-{new.node.end_lineno}: "
+        f"{len(before)} asserts before, {len(after)} after",
+    )  # fmt: skip
     for reason, evidence, where in loosened(before, after):
         evidence = f"{new.name}: {evidence}"
         found.append(Violation(LOOSENED.id, new.path, where or line, reason, evidence))

@@ -111,6 +111,18 @@ The layer contracts live in `fangergate/checks/layers.toml`, by repository. Wher
 
 The test rules read Python only. A file a rule does understand but cannot read or parse (over 5 MiB, submodule, symlink, syntax error) is `not_verifiable`.
 
+### Gaps stage 1 leaves open
+
+These are known and not covered. They are left for the LLM stage, which is not built.
+
+- A changed expected value: `== 90` to `== 0` passes.
+- Layer rules for other repositories: only FangerGate has a contract, and adding one means editing `layers.toml` and rebuilding the image.
+- Indirect imports through a module outside the layers, and module names built at run time: both pass without a word.
+- Insecure patterns outside the short list. YAML (CI workflows included), Dockerfiles and other configuration are not analysed at all.
+- Secrets inside archives or binary files, and in commit messages.
+
+A `pass` says nothing about any of these.
+
 ## How it works
 
 <p align="center">
@@ -173,6 +185,12 @@ Open http://localhost:8000 and log in with `FANGERGATE_API_TOKEN`. It lists the 
 
 Outside Docker, build the script first with `tsc -p web`.
 
+## Panel
+
+`http://localhost:8000/` lists the runs. A run shows its verdict, violations, changed files and the ordered steps with their duration. Each changed file opens on its own page (`/<name>/<id>`) with the diff, each finding on its line, and for every rule what it examined in that file.
+
+The clone is deleted after the run, so the diff is stored: changed lines with three lines around them, at most 2000 rows per file, 500 characters per line and 2 million characters per run; the page says when something was cut. Lines holding a secret that gitleaks recognises are replaced before they are stored. **A secret it does not recognise is stored with the code**, in the SQLite volume, behind the token. Runs made before this view have no file pages.
+
 ## API
 
 | Route | Purpose |
@@ -182,6 +200,7 @@ Outside Docker, build the script first with `tsc -p web`.
 | `POST /api/v1/runs` | manual testing: `{"pr_url": "...", "ruleset": "..."}` |
 | `GET /api/v1/runs/{id}` | status, verdict and cost |
 | `GET /api/v1/runs/{id}/violations` | rule, file, line, reason and evidence |
+| `GET /api/v1/files/{id}` | diff, findings and rule trace of one changed file |
 | `POST /api/v1/runs/{id}/events` | events from the agent workflow |
 | `GET /api/v1/rules` | loaded rules |
 

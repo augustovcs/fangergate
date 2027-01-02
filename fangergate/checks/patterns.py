@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 from fangergate.checks.scanner import run_scanner
 from fangergate.domain.rule import Change, Rule, not_verifiable, violated
 from fangergate.domain.run import Violation
+from fangergate.domain.trace import Trace
 
 INSECURE = Rule("security.insecure-pattern", "The change adds no insecure pattern")
 
@@ -22,7 +23,7 @@ _COMMAND = [
 ]  # fmt: skip
 
 
-def check(changes: list[Change]) -> list[Violation]:
+def check(changes: list[Change], trace: Trace | None = None) -> list[Violation]:
     found = []
     targets: list[Change] = []
     for change in changes:
@@ -79,7 +80,13 @@ def check(changes: list[Change]) -> list[Violation]:
     for index, change in enumerate(targets):
         name = f"head{index}{PurePosixPath(change.file.path).suffix.lower()}"
         analysed = name not in failed and name in scanned
-        if not (analysed and _parses(name, change.head)):
+        if analysed and _parses(name, change.head):
+            if trace is not None:
+                what = f"Semgrep analysed the whole file, {len(change.head.splitlines())} lines"
+                if change.base:
+                    what += ", and reported only what the old version did not have"
+                trace.note(INSECURE.id, change.file.path, what)
+        else:
             why = "semgrep could not analyse the whole file"
             found.append(not_verifiable(INSECURE.id, change.file.path, why))
     return found
