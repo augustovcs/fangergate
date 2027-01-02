@@ -165,11 +165,18 @@ The webhook is not registered on GitHub yet, and the service listens only on you
 
 With `FANGERGATE_PUBLISH_STATUS=1`, the verdict of a webhook run is published as a `fangergate` commit status on the head commit. It is off by default and has not been tried against GitHub.
 
+## Web panel
+
+Open http://localhost:8000 and log in with `FANGERGATE_API_TOKEN`. It lists the latest runs and shows each run's violations and changed files. **Re-run** starts a manual run of the same pull request at its current head; manual runs publish no commit status.
+
+Outside Docker, build the script first with `tsc -p web`.
+
 ## API
 
 | Route | Purpose |
 |---|---|
 | `POST /webhooks/github` | GitHub `pull_request` events, signed |
+| `GET /api/v1/runs` | latest 100 runs |
 | `POST /api/v1/runs` | manual testing: `{"pr_url": "...", "ruleset": "..."}` |
 | `GET /api/v1/runs/{id}` | status, verdict and cost |
 | `GET /api/v1/runs/{id}/violations` | rule, file, line, reason and evidence |
