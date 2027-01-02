@@ -105,7 +105,7 @@ The result judges the pull request. FangerGate never changes its code.
 
 A deleted test passes only when every piece of project code it used is shown to be gone in the same pull request: a deleted module, or a top-level function, class or constant that no longer exists in its module, and that did not move or get renamed with the same body. Everything doubtful still fails, among them: fixtures other than the built-in ones, helpers or globals of the test file, test classes with setup or data, imports of third-party packages or of `os`, `subprocess` and the like, removed methods of a class that remains, and packages outside the repository root or `src/`. A symbol renamed and edited at the same time counts as removed, and so does a constant renamed. Fewer `parametrize` cases are still reported.
 
-Files in a language a rule does not understand (Go, Java, shell and others) are left out of that rule: they do not fail the pull request and nothing is reported about them, tests included. So a `pass` says nothing about that code. `security.secret` reads every file. The scanners run on copies of the changed files, offline.
+Files in a language a rule does not understand (Go, Java, shell and others) are left out of that rule: they do not fail the pull request and nothing is reported about them, tests included. So a `passed` says nothing about that code. `security.secret` reads every file. The scanners run on copies of the changed files, offline.
 
 The layer contracts live in `fangergate/checks/layers.toml`, by repository. Where there is none, the rule does not apply and the run lists it in `skipped_rules`.
 
