@@ -9,7 +9,7 @@ from fangergate.service.context import graph, repo
 from fangergate.service.context.parse import language
 from fangergate.service.context.redact import redactor
 
-PART = 60_000  # characters: a longer text becomes consecutive parts
+PART = 12_000  # characters: a longer text becomes consecutive parts, so each fits a call
 LINE = 2_000
 TOTAL = 2_000_000  # characters, changed files included
 EXTRA = 150_000  # characters of tests and users, which the pull request did not touch
