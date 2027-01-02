@@ -15,11 +15,6 @@ _LANGUAGES = {
     ".py": "python", ".js": "js", ".jsx": "js", ".mjs": "js", ".cjs": "js",
     ".ts": "ts", ".tsx": "ts",
 }  # fmt: skip
-_COVERED = set(_LANGUAGES)
-_UNCOVERED = set(
-    """.bash .c .cc .cpp .cs .dart .ex .exs .go .h .hpp .java .kt .lua .php .pl .ps1
-    .rb .rs .scala .sh .svelte .swift .vue""".split()
-)
 _COMMAND = [
     "semgrep", "scan", "--config", str(Path(__file__).parent / "semgrep.yml"),
     "--metrics=off", "--disable-version-check", "--disable-nosem", "--no-git-ignore",
@@ -33,12 +28,9 @@ def check(changes: list[Change]) -> list[Violation]:
     for change in changes:
         path = change.file.path
         suffix = PurePosixPath(path).suffix.lower()
-        if change.file.change == "deleted" or suffix not in _COVERED | _UNCOVERED:
+        if change.file.change == "deleted" or suffix not in _LANGUAGES:
             continue
-        if suffix in _UNCOVERED:
-            why = f"no insecure-pattern rules for {suffix} files"
-            found.append(not_verifiable(INSECURE.id, path, why))
-        elif change.unreadable:
+        if change.unreadable:
             found.append(not_verifiable(INSECURE.id, path, change.unreadable))
         elif change.head:
             targets.append(change)

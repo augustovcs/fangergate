@@ -27,6 +27,8 @@ def test_new_secret_is_violated_and_hidden():
         (LINE.rstrip() + b"  # gitleaks:allow\n", "config.py"),
         (LINE, "node_modules/x/config.js"),
         (LINE, "package-lock.json"),
+        (LINE, "main.go"),
+        (LINE, "deploy.sh"),
         (LINE, "../../etc/x"),
     ],
 )

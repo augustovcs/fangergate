@@ -103,11 +103,11 @@ The verdict judges the pull request. FangerGate never changes its code.
 | `security.secret` | a secret gitleaks recognises, in the final files or in any commit of the pull request; `gitleaks:allow` and the repository's gitleaks files are ignored | secrets with no known pattern, inside archives or binaries, or only in a commit message or a merge commit later undone |
 | `security.insecure-pattern` | new matches of the rules in `fangergate/checks/semgrep.yml` (Python, JavaScript, TypeScript): dynamic code, shells, unsafe loading, TLS off, weak hashes, hand-built SQL, unsafe HTML; `nosemgrep` and `.semgrepignore` are ignored | anything outside that short list, data flow across functions, aliased imports of some calls, YAML, Dockerfiles and other configuration |
 
-Code in a language without rules (Go, Java, shell and others) is `not_verifiable`. The scanners run on copies of the changed files, offline.
+Files in a language a rule does not understand (Go, Java, shell and others) are left out of that rule: they do not fail the pull request and nothing is reported about them, tests included. So a `pass` says nothing about that code. `security.secret` reads every file. The scanners run on copies of the changed files, offline.
 
 The layer contracts live in `fangergate/checks/layers.toml`, by repository. Where there is none, the rule does not apply and the run lists it in `skipped_rules`.
 
-Only Python tests are understood: a change to existing tests in another language is `not_verifiable`, as is a file that cannot be read or parsed (over 1 MiB, submodule, symlink, syntax error).
+The test rules read Python only. A file a rule does understand but cannot read or parse (over 5 MiB, submodule, symlink, syntax error) is `not_verifiable`.
 
 ## How it works
 
