@@ -1,0 +1,5 @@
+# Layer contracts by repository (owner/repo, lowercase), highest layer first.
+# A layer may import the ones after it, never the ones before it.
+["augustovcs/fangergate"]
+root = "fangergate"  # directory of the Python package, for example "src/shop"
+layers = ["api", "service", "checks", "domain"]

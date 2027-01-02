@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 # Columns added after the first release: older volumes get them on startup.
-_ADDED = ("dedup_key", "verdict", "violations")
+_ADDED = ("dedup_key", "verdict", "violations", "skipped_rules")
 
 # A run that errored was not audited, so the same head may be tried again.
 _DEDUP = (
@@ -50,7 +50,8 @@ class RunStore:
 
     def save(self, run: Run) -> None:
         row = asdict(run)
-        row |= {name: json.dumps(row[name]) for name in ("files", "violations")}
+        for name in ("files", "violations", "skipped_rules"):
+            row[name] = json.dumps(row[name])
         columns = ", ".join(row)
         placeholders = ", ".join(f":{name}" for name in row)
         updates = ", ".join(f"{name} = excluded.{name}" for name in row)
@@ -85,4 +86,5 @@ class RunStore:
         row["violations"] = [
             Violation(**v) for v in json.loads(row["violations"] or "[]")
         ]
+        row["skipped_rules"] = json.loads(row["skipped_rules"] or "[]")
         return Run(**row)
