@@ -10,10 +10,14 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from fangergate.checks.removed import Codebase
 from fangergate.domain.rule import Change, Rule, not_verifiable, violated
 from fangergate.domain.run import Violation
 
-DELETED = Rule("tests.deleted", "No test or parametrized case is removed")
+DELETED = Rule(
+    "tests.deleted",
+    "No test or parametrized case is removed while the code it used is still there",
+)
 SKIPPED = Rule("tests.skipped", "No existing test is newly skipped or disabled")
 LOOSENED = Rule("tests.assert-loosened", "No assert of a test is removed or weakened")
 RULES = (DELETED, SKIPPED, LOOSENED)
@@ -49,9 +53,15 @@ class _Test:
     node: ast.FunctionDef | ast.AsyncFunctionDef
     skips: dict[str, ast.AST]
     cases: int | None  # parametrized cases; None when not a literal list
+    module: ast.Module
+    origin: str  # path of the file before the change
+    method: bool
+    plain: bool  # no class around it that could run other code
 
 
-def check(changes: list[Change]) -> list[Violation]:
+def check(
+    changes: list[Change], head_paths: frozenset[str] = frozenset()
+) -> list[Violation]:
     found: list[Violation] = []
     before: dict[tuple[str, str], _Test] = {}
     after: dict[tuple[str, str], _Test] = {}
@@ -72,14 +82,17 @@ def check(changes: list[Change]) -> list[Violation]:
             found += _unknown(path, "the file could not be parsed")
             continue
         if base:
-            before |= {(path, t.name): t for t in _tests(path, base)}
+            before |= {(path, t.name): t for t in _tests(path, base, old_path)}
         if head:
-            after |= {(path, t.name): t for t in _tests(path, head)}
+            after |= {(path, t.name): t for t in _tests(path, head, path)}
         if PurePosixPath(path).name == "conftest.py" and head:
             found += _conftest(path, base, head)
 
     pairs, deleted = _pair(before, after)
+    code = Codebase(changes, head_paths)
     for test in deleted:
+        if test.plain and code.removed(test.node, test.module, test.origin, test.method):
+            continue  # removed together with the code it tested
         found.append(
             violated(DELETED.id, test.path, test.node.lineno, f"{test.name} was removed")
         )
@@ -238,30 +251,50 @@ def _dotted(node: ast.AST) -> str:
     return ".".join(reversed(parts))
 
 
-def _tests(path: str, module: ast.Module) -> list[_Test]:
+def _tests(path: str, module: ast.Module, origin: str) -> list[_Test]:
     found: dict[str, _Test] = {}
 
-    def visit(body: list, prefix: str, skips: dict) -> None:
+    def visit(body: list, prefix: str, skips: dict, plain: bool) -> None:
         skips = skips | _scope_skips(body)
         for node in body:
             if isinstance(node, ast.ClassDef):
                 bases = " ".join(_dotted(base) for base in node.bases)
                 if "Test" in node.name or "Test" in bases:
                     inherited = skips | _decorator_skips(node)
-                    visit(node.body, f"{prefix}{node.name}::", inherited)
+                    inner = plain and _is_plain(node)
+                    visit(node.body, f"{prefix}{node.name}::", inherited, inner)
             elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 if node.name.startswith("test"):
                     name = prefix + node.name
                     own = skips | _decorator_skips(node) | _call_skips(node)
-                    found[name] = _Test(path, name, node, own, _cases(node))
+                    found[name] = _Test(
+                        path, name, node, own, _cases(node),
+                        module, origin, bool(prefix), plain,
+                    )  # fmt: skip
             # A later binding replaces the function: pytest never sees it.
             elif isinstance(node, (ast.Assign, ast.Delete)):
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         found.pop(prefix + target.id, None)
 
-    visit(module.body, "", {})
+    visit(module.body, "", {}, True)
     return list(found.values())
+
+
+def _is_plain(node: ast.ClassDef) -> bool:
+    """A class holding only tests: no setup, fixtures, data or special base."""
+    bases = {_dotted(base) for base in node.bases}
+    return (
+        not node.decorator_list
+        and bases <= {"object", "TestCase", "unittest.TestCase"}
+        and all(
+            isinstance(item, ast.ClassDef)
+            or getattr(item, "name", "").startswith("test")
+            or isinstance(getattr(item, "value", None), ast.Constant)
+            and isinstance(item, ast.Expr)
+            for item in node.body
+        )
+    )
 
 
 def _key(node: ast.AST) -> str:

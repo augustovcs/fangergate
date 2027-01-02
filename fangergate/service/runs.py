@@ -68,8 +68,12 @@ def _execute(store: RunStore, run: Run) -> None:
             base, head = github.fetch_pr_commits(owner, repo, number, token)
             run = replace(run, base_sha=base, head_sha=head)
         url = f"https://github.com/{owner}/{repo}.git"
-        changes, history = workspace.read_changes(url, number, base, head, token)
-        violations, skipped = ruleset.evaluate(f"{owner}/{repo}", changes, history)
+        changes, history, paths = workspace.read_changes(
+            url, number, base, head, token
+        )
+        violations, skipped = ruleset.evaluate(
+            f"{owner}/{repo}", changes, history, paths
+        )
         run = replace(
             run,
             status=Status.DONE,

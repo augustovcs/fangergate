@@ -42,8 +42,8 @@ def _git(directory: str, token: str, *args: str, stdin: bytes | None = None) -> 
 
 def read_changes(
     url: str, number: int, base_sha: str, head_sha: str, token: str
-) -> tuple[list[Change], list[tuple[str, bytes | None]]]:
-    """Return the changed files and every version its commits added."""
+) -> tuple[list[Change], list[tuple[str, bytes | None]], frozenset[str]]:
+    """Return the changed files, every version its commits added and the head tree."""
     # Bare and blobless: no file of the pull request is written out to run.
     with tempfile.TemporaryDirectory() as directory:
         _git(directory, token, "init", "--quiet", "--bare")
@@ -62,6 +62,8 @@ def read_changes(
         entries = parse_raw(raw.decode(errors="replace"))
         if len(entries) > MAX_FILES:
             raise RunError(f"pull request changes more than {MAX_FILES} files")
+        tree = _git(directory, token, "ls-tree", "-r", "-z", "--name-only", head_sha)
+        paths = frozenset(tree.decode(errors="replace").split("\0")) - {""}
         log = _git(
             directory, token, "log", "--no-merges", "--no-renames", "--raw", "-z",
             "--no-abbrev", "--format=", f"{base_sha}..{head_sha}",
@@ -80,7 +82,7 @@ def read_changes(
             directory, token, sorted(wanted | {oid for _, oid in added})
         )
     changes = [_change(file, old, new, blobs) for file, old, new in entries]
-    return changes, [(path, blobs[oid]) for path, oid in sorted(added)]
+    return changes, [(path, blobs[oid]) for path, oid in sorted(added)], paths
 
 
 def parse_raw(output: str) -> list[tuple[ChangedFile, tuple, tuple]]:
