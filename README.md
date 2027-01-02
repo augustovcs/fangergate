@@ -16,7 +16,7 @@ Coding agents now write pull requests and review them too. FangerGate audits tha
 
 It is meant for teams, or single developers, who let agents open and review pull requests and need proof that the rules were followed.
 
-> **Status:** in development. The API starts and answers a health check; no audit feature works yet. The sections below describe the design.
+> **Status:** in development. The API accepts a pull request and lists the files it changes; no check or verdict yet. The sections below describe the design.
 
 ## Quick start
 
@@ -160,7 +160,7 @@ A layer imports only the layers below it, and a test enforces that.
 
 - [x] Docker image, compose and repository setup
 - [x] FastAPI skeleton: health, auth, error format
-- [ ] Runs and pull request cloning
+- [x] Runs and pull request cloning
 - [ ] Deterministic checks for Python
 - [ ] Trap pull requests and scorecard
 - [ ] Semantic check, reviewer drift, context audit
