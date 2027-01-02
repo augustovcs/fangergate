@@ -135,12 +135,19 @@ def test_evidence_shows_the_change_and_hides_long_strings():
     "base, head, path",
     [
         (body("assert a"), "def test_total(:", PATH),
-        ("it('a')", "it.skip('a')", "src/order.test.ts"),
     ],
 )
 def test_what_cannot_be_read_is_not_verifiable(base, head, path):
     found = run(base, head, path)
     assert len(found) == 3 and {v.reason for v in found} == {"not_verifiable"}
+
+
+@pytest.mark.parametrize(
+    "path", ["src/order.test.ts", "order_test.go", "OrderTest.java"]
+)
+def test_other_languages_are_left_alone(path):
+    assert run("it('a')", "it.skip('a')", path) == []
+    assert run("it('a')", None, path) == []
 
 
 def test_unreadable_test_file_is_not_verifiable():

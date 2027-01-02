@@ -74,7 +74,6 @@ def test_only_what_the_pull_request_adds():
         ("def (:\n", "app.py"),
         ("function ( {{{\n", "a.js"),
         ("const = = ;\n", "a.ts"),
-        ("package main\n", "main.go"),
     ],
 )
 def test_what_cannot_be_analysed_is_not_verifiable(head, path):
@@ -92,6 +91,11 @@ def test_what_cannot_be_analysed_is_not_verifiable(head, path):
 )
 def test_modern_syntax_is_analysed(head, path):
     assert found(change(head, path=path)) == []
+
+
+@pytest.mark.parametrize("path", ["main.go", "run.sh", "App.java"])
+def test_languages_without_rules_are_left_alone(path):
+    assert found(change("eval(data)\n", path=path)) == []
 
 
 def test_documents_are_not_code():

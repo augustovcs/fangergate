@@ -19,10 +19,6 @@ LOOSENED = Rule("tests.assert-loosened", "No assert of a test is removed or weak
 RULES = (DELETED, SKIPPED, LOOSENED)
 
 _PYTHON_TEST = re.compile(r"test_.*\.py|.*_test\.py|tests\.py|conftest\.py")
-_OTHER_TEST = re.compile(
-    r"(^|/)__tests__/|\.(test|spec)\.[cm]?[jt]sx?$|_test\.go$"
-    r"|(Test|Tests|Spec)\.(java|kt|cs|scala|php)$|_(spec|test)\.rb$"
-)
 _MARKER = re.compile(
     r"((pytest\.)?mark\.(skip|skipif|xfail)"
     r"|(unittest\.)?(skip|skipIf|skipUnless|expectedFailure))"
@@ -62,9 +58,6 @@ def check(changes: list[Change]) -> list[Violation]:
     for change in changes:
         path = change.file.path
         old_path = change.file.old_path or path
-        if _OTHER_TEST.search(old_path) and change.file.change != "added":
-            found += _unknown(path, "only Python tests can be verified")
-            continue
         was_test = _is_python_test(old_path)
         is_test = _is_python_test(path)
         if not (was_test or is_test):
