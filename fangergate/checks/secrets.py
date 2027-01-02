@@ -17,6 +17,17 @@ _COMMAND = [
 ]  # fmt: skip
 
 
+def _scan(contents: list[bytes]) -> list[dict]:
+    """gitleaks findings; "File" is "<index in contents>.txt"."""
+    files = {f"{index}.txt": content for index, content in enumerate(contents)}
+    return json.loads(run_scanner(_COMMAND, files) or "[]")
+
+
+def find(contents: list[bytes]) -> set[str]:
+    """The secrets gitleaks recognises in `contents`, for redaction."""
+    return {leak["Secret"] for leak in _scan(contents)} if contents else set()
+
+
 def check(
     changes: list[Change],
     history: list[tuple[str, bytes | None]],
@@ -44,8 +55,7 @@ def check(
     everything = [content for _, content in scanned] + before
     if not everything:
         return found
-    files = {f"{index}.txt": content for index, content in enumerate(everything)}
-    report = json.loads(run_scanner(_COMMAND, files) or "[]")
+    report = _scan(everything)
     if trace is not None:
         trace.secrets.update(leak["Secret"] for leak in report)
         for index, (path, content) in enumerate(scanned):
