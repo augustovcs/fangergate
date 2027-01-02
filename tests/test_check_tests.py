@@ -127,8 +127,8 @@ def test_evidence_shows_the_change_and_hides_long_strings():
     found = run(body("assert total == 90"), body("assert total > 0"))
     assert found[0].evidence == "test_total: assert total == 90 became assert total > 0"
     assert found[0].line == 2
-    found = run(body("assert key == 'sk_live_0123456789'"), body("assert key"))
-    assert "sk_live" not in found[0].evidence
+    found = run(body("assert key == 'a-long-private-value'"), body("assert key"))
+    assert "private" not in found[0].evidence
 
 
 @pytest.mark.parametrize(
