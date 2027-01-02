@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 
-def run_scanner(argv: list[str], files: dict[str, bytes]) -> str:
+def run_scanner(argv: list[str], files: dict[str, bytes], output: bool = True) -> str:
     """Write `files` under target/, run argv there and return its output."""
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory, "target")
@@ -18,12 +18,19 @@ def run_scanner(argv: list[str], files: dict[str, bytes]) -> str:
         for name, content in files.items():
             (target / name).write_bytes(content)
         # A bare environment: the scanner never sees a token.
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": directory}
-        return subprocess.run(
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": directory,
+            "SEMGREP_SEND_METRICS": "off",
+            "SEMGREP_ENABLE_VERSION_CHECK": "0",
+        }
+        done = subprocess.run(
             argv,
             cwd=directory,
             env=env,
-            capture_output=True,
+            stdout=subprocess.PIPE if output else subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             check=True,
             timeout=600,
-        ).stdout.decode()
+        )
+        return (done.stdout or b"").decode()

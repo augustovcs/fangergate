@@ -20,6 +20,11 @@ RUN set -eu; \
     tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks; \
     rm /tmp/gitleaks.tgz
 
+# Semgrep has its own environment so its dependencies never meet the API's.
+RUN python -m venv /opt/semgrep \
+    && /opt/semgrep/bin/pip install --no-cache-dir --disable-pip-version-check semgrep==1.190.0 \
+    && ln -s /opt/semgrep/bin/semgrep /usr/local/bin/semgrep
+
 RUN useradd --create-home --uid 10001 fangergate \
     && install -d -o fangergate -g fangergate /data /app
 

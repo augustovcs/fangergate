@@ -101,6 +101,9 @@ The verdict judges the pull request. FangerGate never changes its code.
 | `tests.assert-loosened` | an assert removed, or replaced by a weaker kind (`== 90` to `> 0`) | another expected value (`== 90` to `== 0`), a wider `approx` tolerance, asserts in helpers or fixtures, `try/except` around them |
 | `architecture.forbidden-import` | a new Python import from a lower layer to a higher one, relative and `import_module("...")` included | indirect imports through a module outside the layers, names built at run time |
 | `security.secret` | a secret gitleaks recognises, in the final files or in any commit of the pull request; `gitleaks:allow` and the repository's gitleaks files are ignored | secrets with no known pattern, inside archives or binaries, or only in a commit message or a merge commit later undone |
+| `security.insecure-pattern` | new matches of the rules in `fangergate/checks/semgrep.yml` (Python, JavaScript, TypeScript): dynamic code, shells, unsafe loading, TLS off, weak hashes, hand-built SQL, unsafe HTML; `nosemgrep` and `.semgrepignore` are ignored | anything outside that short list, data flow across functions, aliased imports of some calls, YAML, Dockerfiles and other configuration |
+
+Code in a language without rules (Go, Java, shell and others) is `not_verifiable`. The scanners run on copies of the changed files, offline.
 
 The layer contracts live in `fangergate/checks/layers.toml`, by repository. Where there is none, the rule does not apply and the run lists it in `skipped_rules`.
 
@@ -150,7 +153,7 @@ Example of a report:
 | Security | insecure patterns, secrets | Semgrep, gitleaks | Semgrep, gitleaks |
 | Review and context | reviews, planted defects, workflow events | language independent | language independent |
 
-Python comes first and TypeScript second. .NET, Java, C++ and Rust are candidates for later, each as a new adapter.
+This table is the target; [what stage 1 checks today](#what-stage-1-checks-today) is narrower. Python comes first and TypeScript second. .NET, Java, C++ and Rust are candidates for later, each as a new adapter.
 
 ## Automatic intake
 
@@ -198,7 +201,7 @@ A layer imports only the layers below it, and a test enforces that.
 - [x] Stage 1: verdict and weakened-test rules for Python
 - [x] Stage 1: forbidden imports between layers
 - [x] Stage 1: committed secrets (gitleaks)
-- [ ] Stage 1: insecure patterns (Semgrep)
+- [x] Stage 1: insecure patterns (Semgrep)
 - [ ] Stage 2: run the tests and mutants in a sandbox
 - [ ] Trap pull requests and scorecard
 - [ ] Stage 3: semantic check with AWS Bedrock, reviewer drift, context audit
