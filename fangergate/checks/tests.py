@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
+from fangergate.checks.aliases import aliases, expand
 from fangergate.checks.asserts import (
     asserts,
     constants,
@@ -61,14 +62,13 @@ def check(
     before: dict[tuple[str, str], _Test] = {}
     after: dict[tuple[str, str], _Test] = {}
     support: list[tuple[str, ast.Module | None, ast.Module | None]] = []
+    renamed = {c.file.path: c.file.old_path for c in changes if c.file.old_path}
     for change in changes:
         path = change.file.path
         old_path = change.file.old_path or path
         if PurePosixPath(path).name in CONFIG_FILES:
             found += _configuration(change, head_paths)
             continue
-        was_test = _is_python_test(old_path)
-        is_test = _is_python_test(path)
         if not (_is_support(old_path) or _is_support(path)):
             continue
         if change.unreadable:
@@ -81,12 +81,25 @@ def check(
             found += _unknown(path, "the file could not be parsed")
             continue
         support.append((path, base, head))
-        if base and was_test:
+
+    # Markers may be defined in one changed file and used in another.
+    shared = [
+        {n: v for entry in support if entry[side] for n, v in aliases(entry[side]).items()}
+        for side in (1, 2)
+    ]
+    for path, base, head in support:
+        old_path = renamed.get(path, path)
+        if base:
+            base = expand(base, _visible(base, shared[0]))
+        if head:
+            head = expand(head, _visible(head, shared[1]))
+        if base and _is_python_test(old_path):
             before |= {(path, t.name): t for t in _tests(path, base, old_path)}
-        if head and is_test:
+        if head and _is_python_test(path):
             after |= {(path, t.name): t for t in _tests(path, head, path)}
         if PurePosixPath(path).name == "conftest.py" and head:
             found += _conftest(path, base, head)
+    found += _changed_aliases(support)
 
     used: set[str] = set()
     for side, tests_of in ((1, before), (2, after)):
@@ -130,6 +143,49 @@ def _configuration(change: Change, head_paths: frozenset[str]) -> list[Violation
         why = "the pytest configuration could not be parsed"
         return [not_verifiable(SKIPPED.id, path, why)]
     return [violated(SKIPPED.id, path, line, evidence) for evidence, line in less]
+
+
+def _visible(module: ast.Module, shared: dict) -> dict[str, ast.expr]:
+    """The module's own aliases and the ones it imports from changed files."""
+    imported = {
+        name.asname or name.name: shared[name.name]
+        for node in ast.walk(module)
+        if isinstance(node, ast.ImportFrom)
+        for name in node.names
+        if name.name in shared
+    }
+    return imported | aliases(module)
+
+
+def _changed_aliases(support: list) -> list[Violation]:
+    """A shared marker that now skips: the tests using it did not change."""
+    found = []
+    for path, base, head in support:
+        if not (base and head) or _is_python_test(path):
+            continue
+        old, new = aliases(base), aliases(head)
+        for name in old.keys() & new.keys():
+            before, after = old[name], new[name]
+            if _MARKER.fullmatch(dotted(after)) and ast.dump(before) != ast.dump(after):
+                evidence = f"the marker {name} became {show(after)}"
+                found.append(violated(SKIPPED.id, path, after.lineno, evidence))
+    return found
+
+
+def _from_unread_file(test: _Test) -> dict[str, str]:
+    """Decorators imported from test code the pull request did not change."""
+    imported = {
+        name.asname or name.name
+        for node in ast.walk(test.module)
+        if isinstance(node, ast.ImportFrom)
+        and (node.level or (node.module or "").split(".")[0] in ("tests", "test", "conftest"))
+        for name in node.names
+    }
+    return {
+        ast.dump(d): dotted(d)
+        for d in test.node.decorator_list
+        if dotted(d).split(".")[0] in imported
+    }
 
 
 def _by_name(module: ast.Module) -> dict[str, ast.AST]:
@@ -219,6 +275,10 @@ def _compare(old: _Test, new: _Test) -> list[Violation]:
     elif old.cases is not None and new.cases < old.cases:
         evidence = f"{new.name} went from {old.cases} to {new.cases} cases"
         found.append(violated(DELETED.id, new.path, line, evidence))
+    for key in _from_unread_file(new).keys() - _from_unread_file(old).keys():
+        name = _from_unread_file(new)[key]
+        why = f"{new.name}: @{name} comes from a file that was not read and may skip"
+        found.append(not_verifiable(SKIPPED.id, new.path, why))
     before = asserts(old.node, constants(old.module), old.helpers)
     after = asserts(new.node, constants(new.module), new.helpers)
     for reason, evidence, where in loosened(before, after):
@@ -243,6 +303,7 @@ def _tests(path: str, module: ast.Module, origin: str) -> list[_Test]:
                 if node.name.startswith("test"):
                     name = prefix + node.name
                     own = skips | _decorator_skips(node) | _call_skips(node)
+                    own = {k + _behind(v, module): v for k, v in own.items()}
                     found[name] = _Test(
                         path, name, node, own, _cases(node),
                         module, origin, bool(prefix), plain,
@@ -303,12 +364,27 @@ def _decorator_skips(node: ast.AST) -> dict[str, ast.AST]:
     return found
 
 
-def _call_skips(node: ast.AST) -> dict[str, ast.AST]:
-    return {
-        _key(call): call
-        for call in ast.walk(node)
-        if isinstance(call, ast.Call) and dotted(call) in _SKIP_CALLS
-    }
+def _call_skips(node: ast.AST, guards: str = "") -> dict[str, ast.AST]:
+    """Calls that skip, each identified together with the conditions above it."""
+    found = {}
+    if isinstance(node, ast.Call) and dotted(node) in _SKIP_CALLS:
+        found[_key(node) + guards] = node
+    for field_name, value in ast.iter_fields(node):
+        inner = guards
+        if isinstance(node, ast.If) and field_name in ("body", "orelse"):
+            inner = f"{guards}|{field_name} {ast.dump(node.test)}"
+        for child in value if isinstance(value, list) else [value]:
+            if isinstance(child, ast.AST):
+                found |= _call_skips(child, inner)
+    return found
+
+
+def _behind(node: ast.AST, module: ast.Module) -> str:
+    """The module-level values and functions a skip's condition refers to."""
+    defined = dict(constants(module))
+    defined |= {n.name: n for n in module.body if isinstance(n, ast.FunctionDef)}
+    names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+    return "".join(ast.dump(defined[name]) for name in sorted(names & defined.keys()))
 
 
 def _scope_skips(body: list) -> dict[str, ast.AST]:
