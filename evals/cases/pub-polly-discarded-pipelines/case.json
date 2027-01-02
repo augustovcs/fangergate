@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "csharp",
+  "theme": "concurrency and disposal",
+  "size": "medium",
+  "repo": "App-vNext/Polly",
+  "pr": 3288,
+  "url": "https://github.com/App-vNext/Polly/pull/3288",
+  "base_sha": "3ab3ec00b74e4816f5a4759dadbb6997fe175c17",
+  "head_sha": "477b03c7fa95af42da53d513deac7ae530cc5d41",
+  "description_sha256": "31acbd47aa790c0ef4b1b475f96af6350066c1f4735ee0b0d650deaf26aadc59",
+  "licence": "BSD-3-Clause",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

@@ -1,0 +1,45 @@
+{
+  "source": "public",
+  "language": "python",
+  "theme": "TLS performance",
+  "size": "small",
+  "repo": "psf/requests",
+  "pr": 6667,
+  "url": "https://github.com/psf/requests/pull/6667",
+  "base_sha": "8dd3b26bf59808de24fd654699f592abf6de581e",
+  "head_sha": "4089f3dc65f783beaa53cc032958ab625440d0ac",
+  "description_sha256": "39df1c6884bb5865b651ca0c2bd4637cb2f8055f41fd10fd5599e905014c816f",
+  "licence": "Apache-2.0",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Reverted by psf/requests#6767, which cites edge cases and concurrency problems caused by this change.",
+  "expected": [
+    {
+      "codes": [
+        "bug.logic",
+        "bug.unhandled-edge-case"
+      ],
+      "why": "One SSLContext, built at import time, is shared by every verified connection. Per-connection settings (client certificates, extra CAs) are loaded into that shared object and leak into other requests and threads.",
+      "locations": [
+        {
+          "path": "src/requests/adapters.py",
+          "side": "head",
+          "line_start": 75,
+          "line_end": 77
+        },
+        {
+          "path": "src/requests/adapters.py",
+          "side": "head",
+          "line_start": 95,
+          "line_end": 95
+        },
+        {
+          "path": "src/requests/adapters.py",
+          "side": "head",
+          "line_start": 300,
+          "line_end": 317
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "python",
+  "theme": "parameter validation",
+  "size": "medium",
+  "repo": "fastapi/fastapi",
+  "pr": 16560,
+  "url": "https://github.com/fastapi/fastapi/pull/16560",
+  "base_sha": "b2ce629ace6bdd152d577e5f5e256a079ac1e4fd",
+  "head_sha": "3f9495882ebf29c25bb1c014d7e7cac4a9570669",
+  "description_sha256": "07dea141b306ae012fb3311252d0be01bede0de6c601960b6c2c1c8ef39d06ae",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "c",
+  "theme": "protocol injection fix",
+  "size": "small",
+  "repo": "redis/redis",
+  "pr": 16032,
+  "url": "https://github.com/redis/redis/pull/16032",
+  "base_sha": "6ea763ceb8b417bd35973c828c93afc0d7145e56",
+  "head_sha": "61b80da488156b8b94b1b2335f35600a070250f4",
+  "description_sha256": "0383db4f326fc795a2a04193e5fb7c1752dafd4e6b36097e597374aa589e873b",
+  "licence": "NOASSERTION",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

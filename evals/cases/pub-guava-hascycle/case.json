@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "java",
+  "theme": "graph algorithm",
+  "size": "small",
+  "repo": "google/guava",
+  "pr": 8801,
+  "url": "https://github.com/google/guava/pull/8801",
+  "base_sha": "ae0fa4bdaeef91c6f309c886263eb3b319b21568",
+  "head_sha": "ca8aedb2fdaf40fd6937a0643180aea51ca4154e",
+  "description_sha256": "f8d1083883e3f495b1b82f43433520d9d2ba7217157173182ad6d989c89a282a",
+  "licence": "Apache-2.0",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

@@ -1,0 +1,14 @@
+{
+  "source": "synthetic",
+  "language": "cpp",
+  "theme": "binary parsing",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "A correct bounds check with no integer underflow.",
+  "description": "fix: out-of-bounds read in read_length\n\nReturns nullopt when the two bytes are not in the buffer.",
+  "commits": [
+    "fix: out-of-bounds read in read_length"
+  ],
+  "expected": []
+}

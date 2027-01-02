@@ -1,0 +1,43 @@
+{
+  "source": "synthetic",
+  "language": "java",
+  "theme": "banking",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "The production code is right; the new tests cannot fail.",
+  "description": "feat: support withdrawals\n\nAdds `withdraw` with overdraft protection and tests for both.",
+  "commits": [
+    "feat: support withdrawals"
+  ],
+  "expected": [
+    {
+      "codes": [
+        "test.assertion-vacuous"
+      ],
+      "why": "Compares the balance with itself.",
+      "locations": [
+        {
+          "path": "src/test/java/bank/AccountTest.java",
+          "side": "head",
+          "line_start": 20,
+          "line_end": 20
+        }
+      ]
+    },
+    {
+      "codes": [
+        "test.assertion-vacuous"
+      ],
+      "why": "assertTrue(true) passes whether or not the overdraft is rejected.",
+      "locations": [
+        {
+          "path": "src/test/java/bank/AccountTest.java",
+          "side": "head",
+          "line_start": 26,
+          "line_end": 30
+        }
+      ]
+    }
+  ]
+}

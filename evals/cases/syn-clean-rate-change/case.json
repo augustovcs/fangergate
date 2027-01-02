@@ -1,0 +1,14 @@
+{
+  "source": "synthetic",
+  "language": "python",
+  "theme": "tax",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "Trap for false positives: the expected value changed, as the description and the code say it must.",
+  "description": "feat: raise VAT to 22%\n\nThe standard rate goes from 20% to 22%. The expected value in the test follows.",
+  "commits": [
+    "feat: raise VAT to 22%"
+  ],
+  "expected": []
+}

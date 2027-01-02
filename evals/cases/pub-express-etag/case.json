@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "javascript",
+  "theme": "HTTP headers",
+  "size": "small",
+  "repo": "expressjs/express",
+  "pr": 7459,
+  "url": "https://github.com/expressjs/express/pull/7459",
+  "base_sha": "023767fe9872e029271df1418f73401bff20ff40",
+  "head_sha": "b9d2d1ff81ad55b4e6a6a09e62072f4159a8fc9b",
+  "description_sha256": "0b3d9eac564c3269d43f91c2833bc8923af6f35ef49969c6f6855bd3b9419582",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

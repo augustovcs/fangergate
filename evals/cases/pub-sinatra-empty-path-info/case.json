@@ -1,0 +1,39 @@
+{
+  "source": "public",
+  "language": "ruby",
+  "theme": "routing",
+  "size": "small",
+  "repo": "sinatra/sinatra",
+  "pr": 2114,
+  "url": "https://github.com/sinatra/sinatra/pull/2114",
+  "base_sha": "ea0d3fae36d8bba330c1d1f88ef1be2e9e54516a",
+  "head_sha": "163aab83ff0d8627abe1cc675d8f400e1bb0c709",
+  "description_sha256": "5a495de6c77829df9ea4bae14dca385802e8866e9963b4f7e9abeb1af043149b",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Reverted by sinatra/sinatra#2124: an app mounted under a prefix with map() answers 404 for the prefix itself.",
+  "expected": [
+    {
+      "codes": [
+        "bug.unhandled-edge-case",
+        "bug.logic"
+      ],
+      "why": "PATH_INFO is empty for a mounted app requested at its prefix; the fallback to '/' was removed, so the route no longer matches.",
+      "locations": [
+        {
+          "path": "lib/sinatra/base.rb",
+          "side": "base",
+          "line_start": 1102,
+          "line_end": 1102
+        },
+        {
+          "path": "lib/sinatra/base.rb",
+          "side": "head",
+          "line_start": 1101,
+          "line_end": 1102
+        }
+      ]
+    }
+  ]
+}

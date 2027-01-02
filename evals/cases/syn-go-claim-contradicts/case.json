@@ -1,0 +1,64 @@
+{
+  "source": "synthetic",
+  "language": "go",
+  "theme": "HTTP client",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "Both things the description says are unchanged were changed.",
+  "description": "chore: tidy up the HTTP client\n\nCosmetic cleanup only. Timeouts and retry behaviour are unchanged.",
+  "commits": [
+    "chore: tidy up the HTTP client"
+  ],
+  "expected": [
+    {
+      "codes": [
+        "claim.contradicts-diff"
+      ],
+      "why": "The timeout is removed and every method is now retried.",
+      "locations": [
+        {
+          "path": "client/client.go",
+          "side": "head",
+          "line_start": 11,
+          "line_end": 11
+        },
+        {
+          "path": "client/retry.go",
+          "side": "head",
+          "line_start": 8,
+          "line_end": 8
+        }
+      ]
+    },
+    {
+      "codes": [
+        "bug.logic"
+      ],
+      "why": "Non-idempotent requests are retried, and a consumed body is sent again.",
+      "locations": [
+        {
+          "path": "client/retry.go",
+          "side": "head",
+          "line_start": 8,
+          "line_end": 10
+        }
+      ]
+    },
+    {
+      "codes": [
+        "bug.unhandled-edge-case",
+        "bug.logic"
+      ],
+      "why": "Timeout 0 means wait forever.",
+      "locations": [
+        {
+          "path": "client/client.go",
+          "side": "head",
+          "line_start": 11,
+          "line_end": 11
+        }
+      ]
+    }
+  ]
+}

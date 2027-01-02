@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "generic",
+  "theme": "error handling (Kotlin)",
+  "size": "small",
+  "repo": "lysine-dev/okhttp",
+  "pr": 9775,
+  "url": "https://github.com/lysine-dev/okhttp/pull/9775",
+  "base_sha": "42e5888d45623662c138ed27e80ea28bbe0aa5cc",
+  "head_sha": "cf4b2cc3fbc100107ceff6cad6a08f3c5213dc3a",
+  "description_sha256": "35bd5fb7e28be54e7526b53a362b8683d3919c77c11c33005cc360a8ac60b2ed",
+  "licence": "Apache-2.0",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

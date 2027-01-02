@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "cpp",
+  "theme": "compiler compatibility",
+  "size": "medium",
+  "repo": "nlohmann/json",
+  "pr": 5916,
+  "url": "https://github.com/nlohmann/json/pull/5916",
+  "base_sha": "cc917d71232639b17f50b6537d98bf52a20c6e76",
+  "head_sha": "3723217e08ecc955252ef2ae4a0b33fe8475f0d4",
+  "description_sha256": "dd76dd2d3036d3b1db60cb53d8dd4d80941ef72285d3122726ab84bfe843d965",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "python",
+  "theme": "documentation and comments",
+  "size": "large",
+  "repo": "django/django",
+  "pr": 21595,
+  "url": "https://github.com/django/django/pull/21595",
+  "base_sha": "50c2b7c83661a61da48f78dd0130fc3cbf8ed39f",
+  "head_sha": "0e6d7e87b099450aed8eeab9a0431d338f2e3be5",
+  "description_sha256": "ad98438422b2c6291e03b7d55deb35375d2a798878f87201260d5133fd419d7a",
+  "licence": "BSD-3-Clause",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

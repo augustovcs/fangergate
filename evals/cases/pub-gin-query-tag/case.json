@@ -1,0 +1,32 @@
+{
+  "source": "public",
+  "language": "go",
+  "theme": "request binding",
+  "size": "small",
+  "repo": "gin-gonic/gin",
+  "pr": 3236,
+  "url": "https://github.com/gin-gonic/gin/pull/3236",
+  "base_sha": "b57163a0e4339d7feb393ff430a454f4e448cf9c",
+  "head_sha": "29dfe40442916b7e4f49255640609162e6cbb811",
+  "description_sha256": "70fe21fbc2d0ef1338a68e751e9ee18ace1e8aeeb278d0ec8d53e4507afbc2ee",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Reverted by gin-gonic/gin#3899.",
+  "expected": [
+    {
+      "codes": [
+        "bug.logic"
+      ],
+      "why": "Query binding now reads the `query` struct tag instead of `form`, so existing structs tagged `form:` stop binding.",
+      "locations": [
+        {
+          "path": "binding/query.go",
+          "side": "head",
+          "line_start": 15,
+          "line_end": 17
+        }
+      ]
+    }
+  ]
+}

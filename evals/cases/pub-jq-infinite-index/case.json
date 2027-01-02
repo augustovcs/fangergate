@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "c",
+  "theme": "undefined behaviour fix",
+  "size": "small",
+  "repo": "jqlang/jq",
+  "pr": 3560,
+  "url": "https://github.com/jqlang/jq/pull/3560",
+  "base_sha": "e987df0d463d85fd70825e042a082427e8275b86",
+  "head_sha": "6a5a3cdcaf65eebd7df991eedf0c5879edc68cfd",
+  "description_sha256": "40cf6a30f2aaf7fc9f287b45b60ccff10ea105a03270974dc5551f0ce9913a80",
+  "licence": "NOASSERTION",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}
