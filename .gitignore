@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .import_linter_cache/
 .env
+aws.env
 *.db
 data/
 fangergate/api/static/app.js

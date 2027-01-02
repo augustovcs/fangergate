@@ -5,8 +5,7 @@ th, td { border: 1px solid black; padding: 2px 6px; text-align: left; vertical-a
 th { background: #ccc; }
 input, button { border: 1px solid black; border-radius: 0; font: inherit; }
 pre { margin: 0; white-space: pre-wrap; }
-.pass { color: green; }
-.fail, .error { color: red; }
+.failed, .error { color: red; }
 .violated { color: red; }
 .not_verifiable { color: #a60; }
 .passed { color: green; }

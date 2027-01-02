@@ -5,7 +5,7 @@ interface Summary {
   id: string;
   pr_url: string;
   status: string;
-  verdict: string | null;
+  result: string | null;
   created_at: string;
 }
 
@@ -18,6 +18,9 @@ interface Run extends Summary {
   files: ChangedFile[];
   skipped_rules: string[];
   steps: Step[];
+  model: string | null;
+  prompt_version: string | null;
+  cost_usd: number;
 }
 
 interface ChangedFile {
@@ -41,6 +44,7 @@ interface Violation {
   reason: string;
   evidence: string;
   side: string;
+  severity: number;
 }
 
 interface FileView extends ChangedFile {
@@ -84,7 +88,7 @@ function table(headers: string[], rows: (Node | string)[][]): HTMLElement {
   );
 }
 
-function verdict(value: string | null): HTMLElement {
+function resultBadge(value: string | null): HTMLElement {
   const span = el("span", value ?? "-");
   if (value) span.className = value;
   return span;
@@ -114,11 +118,11 @@ async function runList(): Promise<Node[]> {
   return [
     el("h2", "Latest runs"),
     table(
-      ["Pull request", "Status", "Verdict", "Created (UTC)"],
+      ["Pull request", "Status", "Result", "Created (UTC)"],
       runs.map((run) => [
         link(`/#${run.id}`, run.pr_url),
         run.status,
-        verdict(run.verdict),
+        resultBadge(run.result),
         run.created_at,
       ]),
     ),
@@ -152,7 +156,10 @@ async function runDetail(id: string): Promise<Node[]> {
       ["Field", "Value"],
       [
         ["Status", run.status],
-        ["Verdict", verdict(run.verdict)],
+        ["Result", resultBadge(run.result)],
+        ["Model", run.model ?? "-"],
+        ["Prompt version", run.prompt_version ?? "-"],
+        ["Model cost (USD)", run.cost_usd.toFixed(4)],
         ["Created (UTC)", run.created_at],
         ["Finished (UTC)", run.finished_at ?? "-"],
         ["Base", run.base_sha ?? "-"],
@@ -168,9 +175,10 @@ async function runDetail(id: string): Promise<Node[]> {
   if (violations.length) {
     nodes.push(
       table(
-        ["Rule", "File", "Line", "Reason", "Evidence"],
+        ["Rule", "Severity", "File", "Line", "Reason", "Evidence"],
         violations.map((v) => [
           v.rule_id,
+          v.severity.toFixed(1),
           v.file,
           v.line ? String(v.line) : "-",
           v.reason,
@@ -239,7 +247,7 @@ function flow(run: Run): HTMLElement {
 }
 
 function finding(v: Violation): string {
-  return `${v.rule_id} (${v.reason.replaceAll("_", " ")}): ${v.evidence}`;
+  return `${v.rule_id} (severity ${v.severity.toFixed(1)}, ${v.reason.replaceAll("_", " ")}): ${v.evidence}`;
 }
 
 function diffTable(file: FileView): HTMLElement {

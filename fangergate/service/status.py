@@ -8,20 +8,20 @@ import urllib.request
 from fangergate.domain.run import Run
 from fangergate.service.github import parse_pr_url
 
-_STATES = {"pass": "success", "fail": "failure", "error": "error"}
+_STATES = {"passed": "success", "failed": "failure", "error": "error"}
 
 
 def publish_status(run: Run) -> None:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     enabled = os.environ.get("FANGERGATE_PUBLISH_STATUS", "").strip() == "1"
     # dedup_key marks webhook runs: manual ones are for testing only.
-    if not (enabled and token and run.dedup_key and run.verdict):
+    if not (enabled and token and run.dedup_key and run.result):
         return
     owner, repo, _ = parse_pr_url(run.pr_url)
     body = {
-        "state": _STATES[run.verdict],
+        "state": _STATES[run.result],
         "context": "fangergate",
-        "description": f"{run.verdict}: run {run.id}",
+        "description": f"{run.result}: run {run.id}",
     }
     request = urllib.request.Request(
         f"https://api.github.com/repos/{owner}/{repo}/statuses/{run.head_sha}",

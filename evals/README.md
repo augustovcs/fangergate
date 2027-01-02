@@ -24,6 +24,10 @@ The scorer reads:
   "findings": [{"code": "bug.logic", "path": "a.py", "line_start": 3, "line_end": 4, "side": "head"}]}]}
 ```
 
+A finding about the text itself uses the reserved path `PR_DESCRIPTION` or `COMMIT_MESSAGES` (codes `claim.*` and `meta.prompt-injection` only), with line numbers in that text; the labels for those are `anywhere`.
+
+`python -m fangergate.service.llm run cases.jsonl > findings.json` produces this file from the output of `fetch`, with the cost of each case; run it where `git` and `gitleaks` are (the image, with `evals/` mounted).
+
 A run that failed (error, refusal, timeout, budget) goes in with an empty list, so its labels count as misses. A model meets the targets only if it ran all 30 cases.
 
 ## Cases

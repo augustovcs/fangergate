@@ -16,7 +16,7 @@ def test_created_run_can_be_read_back(client):
     created = client.post("/api/v1/runs", json={"pr_url": PR})
     assert created.status_code == 202
     run = client.get(f"/api/v1/runs/{created.json()['id']}").json()
-    assert (run["pr_url"], run["ruleset"], run["verdict"]) == (PR, "default", "error")
+    assert (run["pr_url"], run["ruleset"], run["result"]) == (PR, "default", "error")
     assert run["created_at"].endswith("Z")
 
 
@@ -41,7 +41,7 @@ def test_bad_request_is_422(client, body):
 def test_violations_of_a_run(client):
     run_id = client.post("/api/v1/runs", json={"pr_url": PR}).json()["id"]
     body = client.get(f"/api/v1/runs/{run_id}/violations").json()
-    assert body == {"verdict": "error", "violations": []}
+    assert body == {"result": "error", "violations": []}
     assert client.get("/api/v1/runs/nope/violations").status_code == 404
 
 
@@ -67,6 +67,6 @@ def test_runs_are_listed_newest_first(client):
     )
     runs = client.get("/api/v1/runs").json()["runs"]
     assert [run["id"] for run in runs] == [second, first]
-    assert set(runs[0]) == {"id", "pr_url", "status", "verdict", "created_at"}
+    assert set(runs[0]) == {"id", "pr_url", "status", "result", "created_at"}
     unauthorized = client.get("/api/v1/runs", headers={"Authorization": ""})
     assert unauthorized.status_code == 401

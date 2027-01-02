@@ -3,6 +3,7 @@
 import logging
 import os
 import sqlite3
+import tempfile
 import threading
 import time
 import traceback
@@ -11,9 +12,11 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime
 
 from fangergate.checks import ruleset
+from fangergate.domain.catalog import GATE
 from fangergate.domain.run import Run, Status
 from fangergate.domain.trace import Trace
-from fangergate.service import github, views, workspace
+from fangergate.service import github, ledger, llm, views, workspace
+from fangergate.service.context import RepoTools, build_context
 from fangergate.service.status import publish_status
 from fangergate.service.store import RunStore
 
@@ -54,12 +57,13 @@ def create_webhook_run(
 _slots = threading.Semaphore(2)
 
 
-def execute_run(store: RunStore, run: Run) -> None:
-    with _slots:
-        _execute(store, run)
+def execute_run(store: RunStore, run: Run, force: bool = False) -> None:
+    """`force` calls the model again instead of reusing stored answers."""
+    with _slots, tempfile.TemporaryDirectory() as directory:
+        _execute(store, run, directory, force)
 
 
-def _execute(store: RunStore, run: Run) -> None:
+def _execute(store: RunStore, run: Run, directory: str, force: bool) -> None:
     run = replace(run, status=Status.RUNNING)
     store.save(run)
     token = os.environ.get("GITHUB_TOKEN", "").strip()
@@ -82,28 +86,50 @@ def _execute(store: RunStore, run: Run) -> None:
             run = replace(run, base_sha=base, head_sha=head)
         url = f"https://github.com/{owner}/{repo}.git"
         changes, history, paths = workspace.read_changes(
-            url, number, base, head, token, lambda: done(then="Read the changed files")
-        )
+            url, number, base, head, token, lambda: done(then="Read the changed files"),
+            directory=directory,
+        )  # fmt: skip
         done(f"{len(changes)} files", "Run the rules")
         violations, skipped = ruleset.evaluate(
             f"{owner}/{repo}", changes, history, paths, trace
         )
         clock[0] = time.monotonic()
-        doing[0] = "Verdict"
+        doing[0] = "Semantic check"
+        ledger.bind(run.id, f"{owner}/{repo}#{number}")
+        review = llm.check(
+            changes,
+            lambda: github.fetch_pr_text(owner, repo, number, token),
+            head,
+            trace.secrets,
+            build=lambda description, commits: (
+                build_context(
+                    directory, base, head, description, commits,
+                    store.get_notes(f"{owner}/{repo}"),
+                ),
+                RepoTools(directory, base, head),
+            ),
+            read=lambda path: workspace.read_file(directory, token, head, path),
+            force=force,
+        )
+        if review.disabled:
+            skipped = [*skipped, llm.CHECK]
+        done(review.outcome, "Result")
         violations = [
             replace(v, evidence=views.redact(v.evidence, trace.secrets))
-            for v in violations
+            for v in [*violations, *review.violations]
         ]
         files = views.file_views(changes, violations, trace, ruleset.RULES, skipped)
-        verdict = "fail" if violations else "pass"
-        done(verdict)
+        result = "failed" if any(v.severity >= GATE for v in violations) else "passed"
+        done(result)
         run = replace(
             run,
             status=Status.DONE,
             files=[file for file, _ in files],
             violations=violations,
             skipped_rules=skipped,
-            verdict=verdict,
+            result=result,
+            model=review.model,
+            prompt_version=review.prompt_version,
         )
     except github.RunError as error:
         run = replace(run, status=Status.ERROR, error=str(error))
@@ -117,7 +143,7 @@ def _execute(store: RunStore, run: Run) -> None:
         )
         run = replace(run, status=Status.ERROR, error="internal error")
     if run.status == Status.ERROR:
-        run = replace(run, verdict="error")
+        run = replace(run, result="error")
         done("failed")
     run = replace(run, finished_at=now(), steps=trace.steps)
     store.save_files(run.id, [data for _, data in files])
