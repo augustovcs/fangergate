@@ -42,10 +42,15 @@ def read(repo_dir: str, oids: list[str]) -> dict[str, bytes | None]:
     oids = sorted(set(oids))
     if not oids:
         return {}
-    if _config(repo_dir, "remote.origin.promisor") == "true":
-        return workspace._read_blobs(repo_dir, token(), oids)
     wanted = "\n".join(oids).encode() + b"\n"
-    output = workspace._git(repo_dir, "", "cat-file", "--batch", stdin=wanted)
+    if _config(repo_dir, "remote.origin.promisor") == "true":
+        # One request for all of them instead of one lazy fetch per blob.
+        git(
+            repo_dir, "-c", "fetch.negotiationAlgorithm=noop", "fetch", "--quiet",
+            "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+            "--filter=blob:none", "--stdin", "origin", stdin=wanted,
+        )  # fmt: skip
+    output = workspace._git(repo_dir, token(), "cat-file", "--batch", stdin=wanted)
     blobs, position = {}, 0
     for oid in oids:
         end = output.index(b"\n", position)
