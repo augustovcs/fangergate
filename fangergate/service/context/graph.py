@@ -19,7 +19,7 @@ from pathlib import Path
 from fangergate.service.context import repo
 from fangergate.service.context.parse import EXTENSIONS, language, parse
 
-VERSION = 2  # bump when parsing or resolution changes: the cache is rebuilt
+VERSION = 3  # bump when parsing or resolution changes: the cache is rebuilt
 MAX_FILES = 20_000
 
 _SCHEMA = """
@@ -27,10 +27,8 @@ CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, oid TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS symbols (
   path TEXT, kind TEXT, name TEXT, start INTEGER, end INTEGER);
 CREATE TABLE IF NOT EXISTS refs (path TEXT, kind TEXT, name TEXT, line INTEGER);
-CREATE TABLE IF NOT EXISTS edges (src TEXT, dst TEXT, kind TEXT, name TEXT, line INTEGER);
 CREATE INDEX IF NOT EXISTS symbols_path ON symbols (path);
 CREATE INDEX IF NOT EXISTS refs_path ON refs (path);
-CREATE INDEX IF NOT EXISTS edges_dst ON edges (dst);
 """
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$"
@@ -286,14 +284,14 @@ def cache_path(repo_dir: str) -> Path:
     return database.parent / "graphs" / f"{key}.db"
 
 
-def _sources(tree: dict[str, str]) -> dict[str, str]:
+def _sources(tree: dict[str, str], limit: int | None = MAX_FILES) -> dict[str, str]:
     found = {
         p: oid
         for p, oid in tree.items()
         if p.rsplit(".", 1)[-1].lower() in EXTENSIONS or posixpath.basename(p) == "go.mod"
     }
     # shortcut: a repository past the cap has a partial graph; page it if one appears.
-    return dict(sorted(found.items())[:MAX_FILES])
+    return dict(sorted(found.items())[:limit])
 
 
 def _parsed(repo_dir: str, wanted: dict[str, str]) -> dict[str, File]:
@@ -335,20 +333,16 @@ def base_graph(repo_dir: str, sha: str) -> tuple[Graph, list[str]]:
                 files[p].imports.append(name)
             else:
                 files[p].calls.append((name, line))
-        graph = Graph(files)
-        if stale:
-            db.execute("DELETE FROM edges")
-            db.executemany(
-                "INSERT INTO edges VALUES (?, ?, ?, ?, ?)",
-                [(e.src, e.dst, e.kind, e.name, e.line) for e in graph.edges],
-            )
-    return graph, sorted(changed)
+    return Graph(files), sorted(changed)
 
 
 def head_graph(repo_dir: str, base: Graph, base_sha: str, head_sha: str) -> Graph:
-    """The base graph with the files of the pull request as they are at head."""
-    before = _sources(repo.tree(repo_dir, base_sha))
-    after = _sources(repo.tree(repo_dir, head_sha))
+    """The base graph with the files of the pull request as they are at head.
+
+    What the pull request changed is parsed even past MAX_FILES.
+    """
+    before = _sources(repo.tree(repo_dir, base_sha), None)
+    after = _sources(repo.tree(repo_dir, head_sha), None)
     files = {p: f for p, f in base.files.items() if p in after}
     changed = {p: oid for p, oid in after.items() if before.get(p) != oid}
     return Graph(files | _parsed(repo_dir, changed))
