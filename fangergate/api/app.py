@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fangergate.api.auth import require_token
 from fangergate.api.errors import register_error_handlers
 from fangergate.api.runs import add_run_routes
+from fangergate.api.webhooks import webhook_router
 from fangergate.service.runs import now
 from fangergate.service.store import RunStore
 
@@ -23,6 +24,9 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="FangerGate")
     app.state.api_token = token
+    app.state.webhook_secret = os.environ.get(
+        "FANGERGATE_WEBHOOK_SECRET", ""
+    ).strip()
     app.state.store = RunStore(
         os.environ.get("FANGERGATE_DB", "/data/fangergate.db")
     )
@@ -31,10 +35,11 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
 
     @app.get("/health")
-    def health() -> dict[str, str]:
+    async def health() -> dict[str, str]:
         return {"status": "ok"}
 
     router = api_router()
     add_run_routes(router)
     app.include_router(router)
+    app.include_router(webhook_router())
     return app

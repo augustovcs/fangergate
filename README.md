@@ -130,17 +130,26 @@ Example of a report:
 
 Python comes first and TypeScript second. .NET, Java, C++ and Rust are candidates for later, each as a new adapter.
 
+## Automatic intake
+
+Pull requests enter by themselves through `POST /webhooks/github`. Set `FANGERGATE_WEBHOOK_SECRET`; without it the route is disabled. The route does not use the bearer token: it checks the `X-Hub-Signature-256` signature of the body.
+
+`pull_request` events `opened`, `synchronize`, `reopened` and `ready_for_review` create a run. Drafts and other events are ignored, a body over 1 MiB is refused, and the same repository, pull request and head commit is audited once (a run that ended in `error` may be retried).
+
+The webhook is not registered on GitHub yet, and the service listens only on your machine. `POST /api/v1/runs` remains for manual testing.
+
 ## API
 
 | Route | Purpose |
 |---|---|
-| `POST /api/v1/runs` | audit a pull request: `{"pr_url": "...", "ruleset": "..."}` |
+| `POST /webhooks/github` | GitHub `pull_request` events, signed |
+| `POST /api/v1/runs` | manual testing: `{"pr_url": "...", "ruleset": "..."}` |
 | `GET /api/v1/runs/{id}` | status, verdict and cost |
 | `GET /api/v1/runs/{id}/violations` | rule, file, line, reason and evidence |
 | `POST /api/v1/runs/{id}/events` | events from the agent workflow |
 | `GET /api/v1/rules` | loaded rules |
 
-Requests use a bearer token, and the service listens only on your machine.
+The `/api/v1` routes use a bearer token, and the service listens only on your machine.
 
 ## Architecture
 
@@ -161,6 +170,7 @@ A layer imports only the layers below it, and a test enforces that.
 - [x] Docker image, compose and repository setup
 - [x] FastAPI skeleton: health, auth, error format
 - [x] Runs and pull request cloning
+- [x] Automatic intake through a GitHub webhook
 - [ ] Deterministic checks for Python
 - [ ] Trap pull requests and scorecard
 - [ ] Semantic check, reviewer drift, context audit
