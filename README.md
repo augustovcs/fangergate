@@ -185,6 +185,17 @@ python scripts/aws_role_env.py --role-arn arn:aws:iam::<account>:role/<role> --p
 
 `python -m fangergate.service.llm` runs the passes over the [evaluation cases](evals/README.md), through the provider or by hand.
 
+### What the model reads
+
+Everything is read with git from the bare clone; nothing is checked out or run, and secrets gitleaks recognises are hidden first.
+
+1. A graph of the base branch (files, functions and classes, imports, calls, tests), built with tree-sitter for Python, JavaScript, TypeScript, Go, Java, C#, Rust, C/C++, Ruby and PHP. It is cached by repository and only changed files are parsed again.
+2. The diff, the changed files whole, their unchanged tests and the places that use what changed, the description, commits, README and your notes.
+3. Related base code found by embeddings (Titan, sqlite-vec). The index fills up to 300 pieces per run, and its cost counts against the caps.
+4. Three read-only tools the model may call, 20 times at most: read a file, `git grep`, and the neighbours of a file in the graph.
+
+Links between files are matched by name and path, not by type, so some are missed. The graph and the index are stored next to the database, in `graphs/`, and hold symbol names and redacted code.
+
 ## Checks and tools
 
 | Area | Checks | Python | TypeScript |
