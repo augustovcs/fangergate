@@ -6,7 +6,7 @@ WORKDIR /app
 RUN useradd --create-home --uid 10001 fangergate \
     && install -d -o fangergate -g fangergate /data /app
 
-COPY requirements-dev.txt .
+COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir --disable-pip-version-check -r requirements-dev.txt
 
 COPY --chown=fangergate:fangergate pyproject.toml ./
@@ -14,4 +14,5 @@ COPY --chown=fangergate:fangergate fangergate ./fangergate
 COPY --chown=fangergate:fangergate tests ./tests
 
 USER fangergate
-CMD ["python", "-c", "print('FangerGate: container ready, no service yet')"]
+EXPOSE 8000
+CMD ["uvicorn", "--factory", "fangergate.api.app:create_app", "--host", "0.0.0.0", "--port", "8000"]
