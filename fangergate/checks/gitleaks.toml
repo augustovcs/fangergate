@@ -1,0 +1,3 @@
+# FangerGate's configuration; the audited repository's is never read.
+[extend]
+useDefault = true
