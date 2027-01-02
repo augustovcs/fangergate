@@ -2,6 +2,7 @@ import subprocess
 
 import pytest
 
+from fangergate.domain.rule import Change
 from fangergate.domain.run import ChangedFile, Status
 from fangergate.service import github, workspace
 from fangergate.service.runs import create_run, execute_run
@@ -49,7 +50,11 @@ def origin(tmp_path):
 
 def test_lists_only_what_the_pull_request_changed(origin):
     url, base, head = origin
-    files = workspace.changed_files(url, 7, base, head, "")
+    changes = workspace.read_changes(url, 7, base, head, "")
+    contents = {c.file.path: (c.base, c.head) for c in changes}
+    assert contents["keep"] == (b"keep\n" * 20, b"changed\n")
+    assert contents["drop"] == (b"drop\n" * 20, None)
+    files = [c.file for c in changes]
     assert sorted(files, key=lambda f: f.path) == [
         ChangedFile("drop", "deleted"),
         ChangedFile("keep", "modified"),
@@ -66,11 +71,28 @@ def finished_run(tmp_path):
 
 def test_run_ends_done_with_the_files(monkeypatch, tmp_path):
     files = [ChangedFile("a", "added")]
+    changes = [Change(files[0], head=b"x")]
     monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
-    monkeypatch.setattr(workspace, "changed_files", lambda *a: files)
+    monkeypatch.setattr(workspace, "read_changes", lambda *a: changes)
     run = finished_run(tmp_path)
     assert (run.status, run.files, run.head_sha) == (Status.DONE, files, "head")
     assert run.finished_at and run.error is None
+    assert (run.verdict, run.violations) == ("pass", [])
+
+
+def test_run_with_a_deleted_test_fails(monkeypatch, tmp_path):
+    changes = [Change(ChangedFile("test_a.py", "deleted"), base=b"def test_a(): pass")]
+    monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
+    monkeypatch.setattr(workspace, "read_changes", lambda *a: changes)
+    run = finished_run(tmp_path)
+    assert (run.verdict, run.violations[0].rule_id) == ("fail", "tests.deleted")
+
+
+def test_too_big_and_linked_files_are_not_read(origin, monkeypatch):
+    url, base, head = origin
+    monkeypatch.setattr(workspace, "MAX_BLOB", 10)
+    changes = workspace.read_changes(url, 7, base, head, "")
+    assert any(c.unreadable for c in changes)
 
 
 def test_known_failure_is_shown(tmp_path):
@@ -88,7 +110,7 @@ def test_unknown_failure_hides_the_detail(monkeypatch, tmp_path):
 
 def test_git_failure_does_not_leak_the_token(tmp_path):
     with pytest.raises(github.RunError) as error:
-        workspace.changed_files((tmp_path / "no").as_uri(), 1, "a", "b", "s3cret")
+        workspace.read_changes((tmp_path / "no").as_uri(), 1, "a", "b", "s3cret")
     assert "s3cret" not in str(error.value)
 
 

@@ -5,13 +5,16 @@ import os
 import subprocess
 import tempfile
 
+from fangergate.domain.rule import Change
 from fangergate.domain.run import ChangedFile
 from fangergate.service.github import RunError
 
 _CHANGES = {"A": "added", "D": "deleted", "R": "renamed"}
+MAX_FILES = 2000
+MAX_BLOB = 1024 * 1024
 
 
-def _git(directory: str, token: str, *args: str) -> bytes:
+def _git(directory: str, token: str, *args: str, stdin: bytes | None = None) -> bytes:
     env = os.environ | {"GIT_TERMINAL_PROMPT": "0"}
     if token:
         # Through the environment: never in the argv, the URL or .git/config.
@@ -26,6 +29,7 @@ def _git(directory: str, token: str, *args: str) -> bytes:
             ["git", *args],
             cwd=directory,
             env=env,
+            input=stdin,
             capture_output=True,
             check=True,
             timeout=120,
@@ -36,9 +40,9 @@ def _git(directory: str, token: str, *args: str) -> bytes:
         raise RunError("could not read the pull request with git") from error
 
 
-def changed_files(
+def read_changes(
     url: str, number: int, base_sha: str, head_sha: str, token: str
-) -> list[ChangedFile]:
+) -> list[Change]:
     # Bare and blobless: no file of the pull request is written out to run.
     with tempfile.TemporaryDirectory() as directory:
         _git(directory, token, "init", "--quiet", "--bare")
@@ -47,25 +51,88 @@ def changed_files(
             directory, token, "fetch", "--quiet", "--no-tags",
             "--no-recurse-submodules", "--filter=blob:none",
             "origin", base_sha, head_sha, f"refs/pull/{number}/head",
-        )
-        output = _git(
-            directory, token, "diff", "--name-status", "-z", "-M",
-            f"{base_sha}...{head_sha}",
-        )
-    return parse_name_status(output.decode(errors="replace"))
+        )  # fmt: skip
+        # What the pull request changed is measured from where it branched.
+        start = _git(directory, token, "merge-base", base_sha, head_sha).decode()
+        raw = _git(
+            directory, token, "diff", "--raw", "-z", "-M", "--no-abbrev",
+            start.strip(), head_sha,
+        )  # fmt: skip
+        entries = parse_raw(raw.decode(errors="replace"))
+        if len(entries) > MAX_FILES:
+            raise RunError(f"pull request changes more than {MAX_FILES} files")
+        wanted = {oid for _, *sides in entries for mode, oid in sides if _is_file(mode)}
+        blobs = _read_blobs(directory, token, sorted(wanted))
+    return [_change(file, old, new, blobs) for file, old, new in entries]
 
 
-def parse_name_status(output: str) -> list[ChangedFile]:
-    """Parse `git diff --name-status -z`: status, path, and a second path on renames."""
+def parse_raw(output: str) -> list[tuple[ChangedFile, tuple, tuple]]:
+    """Parse `git diff --raw -z`: (file, (old mode, oid), (new mode, oid))."""
     parts = iter(output.split("\0"))
-    files = []
-    for status in parts:
-        if not status:
+    entries = []
+    for meta in parts:
+        if not meta:
             continue
+        old_mode, new_mode, old_oid, new_oid, status = meta[1:].split(" ")
         change = _CHANGES.get(status[0], "modified")
         path = next(parts)
-        if status[0] == "R":
-            files.append(ChangedFile(next(parts), change, path))
+        file = (
+            ChangedFile(next(parts), change, path)
+            if status[0] == "R"
+            else ChangedFile(path, change)
+        )
+        entries.append((file, (old_mode, old_oid), (new_mode, new_oid)))
+    return entries
+
+
+def _is_file(mode: str) -> bool:
+    return mode.startswith("100")
+
+
+def _read_blobs(directory: str, token: str, oids: list[str]) -> dict[str, bytes | None]:
+    """Content by object id; None for the ones over MAX_BLOB."""
+    if not oids:
+        return {}
+    wanted = "\n".join(oids).encode() + b"\n"
+    # One request for all of them instead of one lazy fetch per blob.
+    _git(
+        directory, token, "-c", "fetch.negotiationAlgorithm=noop", "fetch",
+        "--quiet", "--no-tags", "--no-write-fetch-head",
+        "--no-recurse-submodules", "--filter=blob:none", "--stdin", "origin",
+        stdin=wanted,
+    )  # fmt: skip
+    sizes = _git(directory, token, "cat-file", "--batch-check", stdin=wanted)
+    blobs: dict[str, bytes | None] = {}
+    small = []
+    for line in sizes.decode().splitlines():
+        oid, _, size = line.split(" ")
+        if int(size) > MAX_BLOB:
+            blobs[oid] = None
         else:
-            files.append(ChangedFile(path, change))
-    return files
+            small.append(oid)
+    if small:
+        asked = "\n".join(small).encode() + b"\n"
+        output = _git(directory, token, "cat-file", "--batch", stdin=asked)
+        position = 0
+        for oid in small:
+            end = output.index(b"\n", position)
+            size = int(output[position:end].split()[2])
+            blobs[oid] = output[end + 1 : end + 1 + size]
+            position = end + size + 2
+    return blobs
+
+
+def _change(file: ChangedFile, old: tuple, new: tuple, blobs: dict) -> Change:
+    contents, unreadable = [], ""
+    for mode, oid in (old, new):
+        content = None
+        if _is_file(mode):
+            content = blobs[oid]
+            if content is None:
+                unreadable = f"file larger than {MAX_BLOB // 1024 // 1024} MiB"
+        elif mode == "160000":
+            unreadable = "submodule content is not read"
+        elif mode == "120000":
+            unreadable = "symbolic link"
+        contents.append(content)
+    return Change(file, *contents, unreadable)

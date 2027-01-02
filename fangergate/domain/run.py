@@ -19,6 +19,15 @@ class ChangedFile:
 
 
 @dataclass(frozen=True)
+class Violation:
+    rule_id: str
+    file: str
+    line: int  # 0 when no line applies
+    reason: str  # violated | not_verifiable
+    evidence: str
+
+
+@dataclass(frozen=True)
 class Run:
     id: str
     pr_url: str
@@ -33,3 +42,4 @@ class Run:
     # Set on webhook runs: one audit per repository, pull request and head.
     dedup_key: str | None = None
     verdict: str | None = None  # pass | fail | error, set when the run ends
+    violations: list[Violation] = field(default_factory=list)
