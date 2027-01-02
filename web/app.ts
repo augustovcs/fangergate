@@ -15,8 +15,23 @@ interface Run extends Summary {
   head_sha: string | null;
   finished_at: string | null;
   error: string | null;
-  files: { path: string; change: string; old_path: string | null }[];
+  files: ChangedFile[];
   skipped_rules: string[];
+  steps: Step[];
+}
+
+interface ChangedFile {
+  path: string;
+  change: string;
+  old_path: string | null;
+  id: string | null;
+}
+
+interface Step {
+  name: string;
+  ms: number;
+  outcome?: string;
+  rules?: Record<string, string>;
 }
 
 interface Violation {
@@ -25,6 +40,18 @@ interface Violation {
   line: number;
   reason: string;
   evidence: string;
+  side: string;
+}
+
+interface FileView extends ChangedFile {
+  run_id: string;
+  diff: {
+    rows: [string, number | null, number | null, string][];
+    truncated: boolean;
+    note: string;
+  };
+  rules: { id: string; description: string; outcome: string; examined: string[] }[];
+  findings: Violation[];
 }
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -89,7 +116,7 @@ async function runList(): Promise<Node[]> {
     table(
       ["Pull request", "Status", "Verdict", "Created (UTC)"],
       runs.map((run) => [
-        link(`#${run.id}`, run.pr_url),
+        link(`/#${run.id}`, run.pr_url),
         run.status,
         verdict(run.verdict),
         run.created_at,
@@ -160,12 +187,121 @@ async function runDetail(id: string): Promise<Node[]> {
     run.files.length
       ? table(
           ["Change", "File", "Old path"],
-          run.files.map((f) => [f.change, f.path, f.old_path ?? "-"]),
+          run.files.map((f) => [
+            f.change,
+            f.id ? link(fileUrl(f.path, f.id), f.path) : f.path,
+            f.old_path ?? "-",
+          ]),
         )
       : el("p", "None."),
   );
+  if (run.files.some((f) => !f.id)) {
+    nodes.push(el("p", "The content of these files was not kept: this run is older than the file view."));
+  }
+  nodes.push(el("h2", "Validation flow"), flow(run));
   if (run.status === "queued" || run.status === "running") {
     timer = setTimeout(show, 3000);
+  }
+  return nodes;
+}
+
+// The name in the address is only for reading; the id finds the file.
+function fileUrl(path: string, id: string): string {
+  let name = path.replaceAll("/", "~").replace(/[^A-Za-z0-9._~-]/g, "_");
+  if (/^(\.{1,2}|api|health|panel|webhooks)$/.test(name)) name += "_";
+  return `/${name}/${id}`;
+}
+
+function outcome(value: string): HTMLElement {
+  const span = el("span", value.replaceAll("_", " "));
+  span.className = value;
+  return span;
+}
+
+function flow(run: Run): HTMLElement {
+  if (!run.steps.length) return el("p", "Not recorded for this run.");
+  return table(
+    ["#", "Step", "Outcome", "Duration"],
+    run.steps.map((step, index) => [
+      String(index + 1),
+      step.name,
+      step.rules
+        ? el(
+            "div",
+            ...Object.entries(step.rules).map(([rule, result]) =>
+              el("div", `${rule}: `, outcome(result)),
+            ),
+          )
+        : (step.outcome ?? "-"),
+      `${step.ms} ms`,
+    ]),
+  );
+}
+
+function finding(v: Violation): string {
+  return `${v.rule_id} (${v.reason.replaceAll("_", " ")}): ${v.evidence}`;
+}
+
+function diffTable(file: FileView): HTMLElement {
+  const body = el("table");
+  body.className = "diff";
+  for (const [kind, before, after, text] of file.diff.rows) {
+    const marks = file.findings.filter(
+      (v) => v.line && v.line === (v.side === "old" ? before : after),
+    );
+    const cells = [
+      el("td", before === null ? "" : String(before)),
+      el("td", after === null ? "" : String(after)),
+      el("td", kind === "@" ? "..." : `${kind} ${text}`),
+    ];
+    cells[0].className = cells[1].className = "number";
+    const row = el("tr", ...cells);
+    if (marks.length) row.className = "marked";
+    else if (kind === "+") row.className = "add";
+    else if (kind === "-") row.className = "del";
+    body.append(row);
+    for (const v of marks) {
+      const cell = el("td", finding(v)) as HTMLTableCellElement;
+      cell.colSpan = 3;
+      const note = el("tr", cell);
+      note.className = "finding";
+      body.append(note);
+    }
+  }
+  return body;
+}
+
+async function fileDetail(id: string): Promise<Node[]> {
+  const file = await api<FileView>(`/files/${id}`);
+  document.title = `${file.path} - FangerGate`;
+  const nodes: Node[] = [
+    el("p", link(`/#${file.run_id}`, "Back to the run")),
+    el("h2", file.path),
+    el("p", file.old_path ? `${file.change}, was ${file.old_path}` : file.change),
+    el("h2", "Rules"),
+    table(
+      ["Rule", "Outcome", "What it examined"],
+      file.rules.map((rule) => [
+        el("div", rule.id, el("div", el("small", rule.description))),
+        outcome(rule.outcome),
+        rule.examined.length
+          ? el("ul", ...rule.examined.map((text) => el("li", text)))
+          : "-",
+      ]),
+    ),
+  ];
+  const unplaced = file.findings.filter((v) => !v.line);
+  if (unplaced.length) {
+    nodes.push(el("h2", "Findings about the whole file"));
+    nodes.push(el("ul", ...unplaced.map((v) => el("li", finding(v)))));
+  }
+  nodes.push(el("h2", "Code"));
+  if (file.diff.note) nodes.push(el("p", file.diff.note));
+  if (file.diff.truncated) {
+    nodes.push(el("p", "Truncated: not everything is shown."));
+  }
+  if (file.diff.rows.length) {
+    nodes.push(el("p", "Columns: old line, new line, code."), diffTable(file));
   }
   return nodes;
 }
@@ -194,8 +330,13 @@ async function show(): Promise<void> {
     return;
   }
   const id = location.hash.slice(1);
+  const file = location.pathname.match(/^\/[^/]+\/([0-9a-f-]{36})$/);
   try {
-    const nodes = await (/^[0-9a-f]{32}$/.test(id) ? runDetail(id) : runList());
+    const nodes = await (file
+      ? fileDetail(file[1])
+      : /^[0-9a-f]{32}$/.test(id)
+        ? runDetail(id)
+        : runList());
     // A slower, older request must not overwrite a newer screen.
     if (request !== latest) return;
     message.textContent = "";

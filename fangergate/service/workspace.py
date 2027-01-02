@@ -4,6 +4,7 @@ import base64
 import os
 import subprocess
 import tempfile
+from collections.abc import Callable
 
 from fangergate.domain.rule import Change
 from fangergate.domain.run import ChangedFile
@@ -41,7 +42,12 @@ def _git(directory: str, token: str, *args: str, stdin: bytes | None = None) -> 
 
 
 def read_changes(
-    url: str, number: int, base_sha: str, head_sha: str, token: str
+    url: str,
+    number: int,
+    base_sha: str,
+    head_sha: str,
+    token: str,
+    fetched: Callable[[], None] = lambda: None,
 ) -> tuple[list[Change], list[tuple[str, bytes | None]], frozenset[str]]:
     """Return the changed files, every version its commits added and the head tree."""
     # Bare and blobless: no file of the pull request is written out to run.
@@ -53,6 +59,7 @@ def read_changes(
             "--no-recurse-submodules", "--filter=blob:none",
             "origin", base_sha, head_sha, f"refs/pull/{number}/head",
         )  # fmt: skip
+        fetched()
         # What the pull request changed is measured from where it branched.
         start = _git(directory, token, "merge-base", base_sha, head_sha).decode()
         raw = _git(

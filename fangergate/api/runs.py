@@ -53,6 +53,13 @@ def add_run_routes(router: APIRouter) -> None:
         # A null verdict means not audited yet: an empty list is not a pass.
         return {"verdict": run.verdict, "violations": run.violations}
 
+    @router.get("/files/{file_id}")
+    def get_file(file_id: str, request: Request) -> dict:
+        data = request.app.state.store.get_file(file_id)
+        if data is None:
+            raise HTTPException(404, "File not found")
+        return data
+
     @router.get("/rules")
     def get_rules() -> dict:
         return {"ruleset": "default", "rules": default_rules()}

@@ -23,7 +23,16 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 # Columns added after the first release: older volumes get them on startup.
-_ADDED = ("dedup_key", "verdict", "violations", "skipped_rules")
+_ADDED = ("dedup_key", "verdict", "violations", "skipped_rules", "steps")
+
+# One row per changed file: what its page shows, already redacted.
+_FILES = """
+CREATE TABLE IF NOT EXISTS run_files (
+  id     TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL,
+  data   TEXT NOT NULL
+)
+"""
 
 # A run that errored was not audited, so the same head may be tried again.
 _DEDUP = (
@@ -44,6 +53,7 @@ class RunStore:
             if column not in existing:
                 self._execute(f"ALTER TABLE runs ADD COLUMN {column} TEXT")
         self._execute(_DEDUP)
+        self._execute(_FILES)
 
     def _execute(self, sql: str, values: tuple | dict = ()) -> list[sqlite3.Row]:
         with closing(sqlite3.connect(self.path)) as connection, connection:
@@ -52,7 +62,7 @@ class RunStore:
 
     def save(self, run: Run) -> None:
         row = asdict(run)
-        for name in ("files", "violations", "skipped_rules"):
+        for name in ("files", "violations", "skipped_rules", "steps"):
             row[name] = json.dumps(row[name])
         columns = ", ".join(row)
         placeholders = ", ".join(f":{name}" for name in row)
@@ -63,6 +73,21 @@ class RunStore:
             f" ON CONFLICT (id) DO UPDATE SET {updates}",
             row,
         )
+
+    def save_files(self, run_id: str, files: list[dict]) -> None:
+        for data in files:
+            self._execute(
+                "INSERT INTO run_files (id, run_id, data) VALUES (?, ?, ?)",
+                (data["id"], run_id, json.dumps(data)),
+            )
+
+    def get_file(self, file_id: str) -> dict | None:
+        rows = self._execute(
+            "SELECT run_id, data FROM run_files WHERE id = ?", (file_id,)
+        )
+        if not rows:
+            return None
+        return json.loads(rows[0]["data"]) | {"run_id": rows[0]["run_id"]}
 
     def latest(self, limit: int = 100) -> list[dict]:
         rows = self._execute(
@@ -97,4 +122,5 @@ class RunStore:
             Violation(**v) for v in json.loads(row["violations"] or "[]")
         ]
         row["skipped_rules"] = json.loads(row["skipped_rules"] or "[]")
+        row["steps"] = json.loads(row["steps"] or "[]")
         return Run(**row)

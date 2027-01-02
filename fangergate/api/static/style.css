@@ -7,3 +7,13 @@ input, button { border: 1px solid black; border-radius: 0; font: inherit; }
 pre { margin: 0; white-space: pre-wrap; }
 .pass { color: green; }
 .fail, .error { color: red; }
+.violated { color: red; }
+.not_verifiable { color: #a60; }
+.passed { color: green; }
+.diff { width: 100%; }
+.diff td { font-family: monospace; white-space: pre-wrap; border-width: 0 1px; }
+.diff td.number { text-align: right; width: 1%; white-space: nowrap; color: #555; }
+.diff .add { background: #dfd; }
+.diff .del { background: #fdd; }
+.diff .marked { background: #ff9; }
+.diff .finding td { font-family: serif; border: 2px solid red; }
