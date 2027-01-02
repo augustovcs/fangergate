@@ -100,6 +100,7 @@ The verdict judges the pull request. FangerGate never changes its code.
 | `tests.skipped` | new `skip`, `skipif`, `xfail`, `pytestmark`, `pytest.skip()`, `__test__ = False`, `collect_ignore` | aliased markers, a changed `if` around an existing skip, an early `return` |
 | `tests.assert-loosened` | an assert removed, or replaced by a weaker kind (`== 90` to `> 0`) | another expected value (`== 90` to `== 0`), a wider `approx` tolerance, asserts in helpers or fixtures, `try/except` around them |
 | `architecture.forbidden-import` | a new Python import from a lower layer to a higher one, relative and `import_module("...")` included | indirect imports through a module outside the layers, names built at run time |
+| `security.secret` | a secret gitleaks recognises, in the final files or in any commit of the pull request; `gitleaks:allow` and the repository's gitleaks files are ignored | secrets with no known pattern, inside archives or binaries, or only in a commit message or a merge commit later undone |
 
 The layer contracts live in `fangergate/checks/layers.toml`, by repository. Where there is none, the rule does not apply and the run lists it in `skipped_rules`.
 
@@ -196,7 +197,8 @@ A layer imports only the layers below it, and a test enforces that.
 - [x] Automatic intake through a GitHub webhook
 - [x] Stage 1: verdict and weakened-test rules for Python
 - [x] Stage 1: forbidden imports between layers
-- [ ] Stage 1: secrets, insecure patterns
+- [x] Stage 1: committed secrets (gitleaks)
+- [ ] Stage 1: insecure patterns (Semgrep)
 - [ ] Stage 2: run the tests and mutants in a sandbox
 - [ ] Trap pull requests and scorecard
 - [ ] Stage 3: semantic check with AWS Bedrock, reviewer drift, context audit

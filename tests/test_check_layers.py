@@ -54,5 +54,5 @@ def test_unparsable_file_is_not_verifiable():
 
 
 def test_repository_without_a_contract_says_so():
-    assert ruleset.evaluate("octo/repo", []) == ([], [layers.FORBIDDEN.id])
-    assert ruleset.evaluate("augustovcs/FangerGate", []) == ([], [])
+    assert ruleset.evaluate("octo/repo", [], []) == ([], [layers.FORBIDDEN.id])
+    assert ruleset.evaluate("augustovcs/FangerGate", [], []) == ([], [])

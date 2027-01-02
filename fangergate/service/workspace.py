@@ -11,7 +11,7 @@ from fangergate.service.github import RunError
 
 _CHANGES = {"A": "added", "D": "deleted", "R": "renamed"}
 MAX_FILES = 2000
-MAX_BLOB = 1024 * 1024
+MAX_BLOB = 5 * 1024 * 1024
 
 
 def _git(directory: str, token: str, *args: str, stdin: bytes | None = None) -> bytes:
@@ -42,7 +42,8 @@ def _git(directory: str, token: str, *args: str, stdin: bytes | None = None) -> 
 
 def read_changes(
     url: str, number: int, base_sha: str, head_sha: str, token: str
-) -> list[Change]:
+) -> tuple[list[Change], list[tuple[str, bytes | None]]]:
+    """Return the changed files and every version its commits added."""
     # Bare and blobless: no file of the pull request is written out to run.
     with tempfile.TemporaryDirectory() as directory:
         _git(directory, token, "init", "--quiet", "--bare")
@@ -61,9 +62,25 @@ def read_changes(
         entries = parse_raw(raw.decode(errors="replace"))
         if len(entries) > MAX_FILES:
             raise RunError(f"pull request changes more than {MAX_FILES} files")
+        log = _git(
+            directory, token, "log", "--no-merges", "--no-renames", "--raw", "-z",
+            "--no-abbrev", "--format=", f"{base_sha}..{head_sha}",
+        )  # fmt: skip
+        added = {
+            (file.path, oid)
+            for file, _, (mode, oid) in parse_raw(log.decode(errors="replace"))
+            if _is_file(mode)
+        }
+        if len(added) > MAX_FILES:
+            raise RunError(f"pull request commits more than {MAX_FILES} file versions")
         wanted = {oid for _, *sides in entries for mode, oid in sides if _is_file(mode)}
-        blobs = _read_blobs(directory, token, sorted(wanted))
-    return [_change(file, old, new, blobs) for file, old, new in entries]
+        # The final versions are already among the changes.
+        added = {(path, oid) for path, oid in added if oid not in wanted}
+        blobs = _read_blobs(
+            directory, token, sorted(wanted | {oid for _, oid in added})
+        )
+    changes = [_change(file, old, new, blobs) for file, old, new in entries]
+    return changes, [(path, blobs[oid]) for path, oid in sorted(added)]
 
 
 def parse_raw(output: str) -> list[tuple[ChangedFile, tuple, tuple]]:
@@ -71,6 +88,7 @@ def parse_raw(output: str) -> list[tuple[ChangedFile, tuple, tuple]]:
     parts = iter(output.split("\0"))
     entries = []
     for meta in parts:
+        meta = meta.lstrip("\n")
         if not meta:
             continue
         old_mode, new_mode, old_oid, new_oid, status = meta[1:].split(" ")

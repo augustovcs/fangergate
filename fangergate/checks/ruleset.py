@@ -1,15 +1,17 @@
 """The rulesets FangerGate knows. Rules come from here, never from the audited code."""
 
-from fangergate.checks import layers, tests
+from fangergate.checks import layers, secrets, tests
 from fangergate.domain.rule import Change, Rule
 from fangergate.domain.run import Violation
 
-RULES: tuple[Rule, ...] = (*tests.RULES, layers.FORBIDDEN)
+RULES: tuple[Rule, ...] = (*tests.RULES, layers.FORBIDDEN, secrets.SECRET)
 
 
-def evaluate(repo: str, changes: list[Change]) -> tuple[list[Violation], list[str]]:
+def evaluate(
+    repo: str, changes: list[Change], history: list[tuple[str, bytes | None]]
+) -> tuple[list[Violation], list[str]]:
     """(violations, ids of the rules that do not apply to this repository)."""
-    found = tests.check(changes)
+    found = tests.check(changes) + secrets.check(changes, history)
     skipped = []
     contract = layers.CONTRACTS.get(repo.lower())
     if contract:

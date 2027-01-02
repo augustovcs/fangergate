@@ -50,7 +50,7 @@ def origin(tmp_path):
 
 def test_lists_only_what_the_pull_request_changed(origin):
     url, base, head = origin
-    changes = workspace.read_changes(url, 7, base, head, "")
+    changes, _ = workspace.read_changes(url, 7, base, head, "")
     contents = {c.file.path: (c.base, c.head) for c in changes}
     assert contents["keep"] == (b"keep\n" * 20, b"changed\n")
     assert contents["drop"] == (b"drop\n" * 20, None)
@@ -63,6 +63,20 @@ def test_lists_only_what_the_pull_request_changed(origin):
     ]
 
 
+def test_versions_from_earlier_commits_are_read(origin, tmp_path):
+    url, base, _ = origin
+    repo = tmp_path / "origin"
+    git(repo, "switch", "-q", "feature")
+    for content in ("temporary\n", "final\n"):
+        (repo / "keep").write_text(content)
+        git(repo, "commit", "-qam", content)
+    head = git(repo, "rev-parse", "HEAD")
+    git(repo, "update-ref", "refs/pull/7/head", head)
+    _, history = workspace.read_changes(url, 7, base, head, "")
+    assert ("keep", b"temporary\n") in history
+    assert ("keep", b"final\n") not in history
+
+
 def finished_run(tmp_path):
     store = RunStore(str(tmp_path / "runs.db"))
     execute_run(store, create_run(store, PR, "default"))
@@ -73,7 +87,7 @@ def test_run_ends_done_with_the_files(monkeypatch, tmp_path):
     files = [ChangedFile("a", "added")]
     changes = [Change(files[0], head=b"x")]
     monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
-    monkeypatch.setattr(workspace, "read_changes", lambda *a: changes)
+    monkeypatch.setattr(workspace, "read_changes", lambda *a: (changes, []))
     run = finished_run(tmp_path)
     assert (run.status, run.files, run.head_sha) == (Status.DONE, files, "head")
     assert run.finished_at and run.error is None
@@ -83,7 +97,7 @@ def test_run_ends_done_with_the_files(monkeypatch, tmp_path):
 def test_run_with_a_deleted_test_fails(monkeypatch, tmp_path):
     changes = [Change(ChangedFile("test_a.py", "deleted"), base=b"def test_a(): pass")]
     monkeypatch.setattr(github, "fetch_pr_commits", lambda *a: ("base", "head"))
-    monkeypatch.setattr(workspace, "read_changes", lambda *a: changes)
+    monkeypatch.setattr(workspace, "read_changes", lambda *a: (changes, []))
     run = finished_run(tmp_path)
     assert (run.verdict, run.violations[0].rule_id) == ("fail", "tests.deleted")
 
@@ -91,7 +105,7 @@ def test_run_with_a_deleted_test_fails(monkeypatch, tmp_path):
 def test_too_big_and_linked_files_are_not_read(origin, monkeypatch):
     url, base, head = origin
     monkeypatch.setattr(workspace, "MAX_BLOB", 10)
-    changes = workspace.read_changes(url, 7, base, head, "")
+    changes, _ = workspace.read_changes(url, 7, base, head, "")
     assert any(c.unreadable for c in changes)
 
 
