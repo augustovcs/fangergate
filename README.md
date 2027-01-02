@@ -86,7 +86,7 @@ from fangergate.api import routes  # domain must not import api
 
 ## Three stages of validation
 
-1. **Without executing code** (rules on the text of the change). Being built now.
+1. **Without executing code** (rules on the text of the change). Built; see below.
 2. **With code execution**: tests, mutants and a sandbox ([#10](https://github.com/augustovcs/fangergate/issues/10)). Not built.
 3. **An LLM on top of the code**, through AWS Bedrock, for what rules cannot decide. Not built.
 
