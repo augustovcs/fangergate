@@ -69,3 +69,58 @@ def test_only_changed_files_are_parsed_again_and_head_is_overlaid(tmp_path):
     assert graph.base_graph(where, head)[1] == ["a.py"]
     with sqlite3.connect(graph.cache_path(where)) as db:
         assert db.execute("SELECT name FROM symbols").fetchall() == [("renamed",)]
+
+
+def imported(files: dict[str, tuple]) -> graph.Graph:
+    """A graph from {path: (imports, calls, defined names)}, without a repository."""
+    return graph.Graph(
+        {
+            path: graph.File(
+                symbols=[("function", name, 1, 1) for name in defined],
+                imports=list(imports),
+                calls=[(name, 1) for name in calls],
+            )
+            for path, (imports, calls, defined) in files.items()
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "source, module, others, expected",
+    [
+        # ESM names the emitted file; a missing module is not its folder's index
+        ("src/a.ts", "./b.js", ["src/b.ts"], ["src/b.ts"]),
+        ("src/a.ts", "./gone", ["src/index.ts"], []),
+        ("src/a.ts", "./b", ["other/src/b.ts"], []),
+        # never across languages
+        ("cli/a.rs", "crate::constants::X", ["web/constants.ts"], []),
+        # the standard library is not a file deep inside a package
+        ("pkg/a.py", "json", ["pkg/io/__init__.py", "pkg/io/json.py"], []),
+        ("pkg/a.py", "lib.x", ["src/lib/__init__.py", "src/lib/x.py"], ["src/lib/x.py"]),
+        # of several files of one name, the closest
+        ("a/test/t.rb", "helper", ["a/test/helper.rb", "b/test/helper.rb"], ["a/test/helper.rb"]),
+        ("a/x.c", "gone/y.h", ["gone.c"], []),
+        # `mod x;` outside mod.rs, lib.rs and main.rs
+        ("src/a.rs", "./b", ["src/a/b.rs"], ["src/a/b.rs"]),
+    ],
+)
+def test_resolves_a_module_only_to_files_it_can_mean(source, module, others, expected):
+    built = imported({path: ((), (), ()) for path in [source, *others]})
+    assert built.resolve(source, module) == expected
+
+
+def test_a_go_import_follows_go_mod(tmp_path):
+    sha = make(
+        tmp_path / "r",
+        {
+            "go.mod": "module example.com/app\n",
+            "api/go.mod": "module example.com/api\n",
+            "api/errors/e.go": "package errors\n",
+            "util/errors/e.go": "package errors\n",
+            "util/errors/e_test.go": "package errors\n",
+            "main.go": 'package main\nimport (\n"errors"\n"example.com/api/errors"\n'
+            '"example.com/app/util/errors"\n"github.com/x/errors"\n)\n',
+        },
+    )
+    built, _ = graph.base_graph(str(tmp_path / "r"), sha)
+    assert [e.dst for e in built.out("main.go", "imports")] == ["api/errors/e.go", "util/errors/e.go"]

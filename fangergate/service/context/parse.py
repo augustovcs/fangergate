@@ -89,6 +89,7 @@ _CALLS = {
 }
 _STRING = re.compile(r"""['"<]([^'"<>]+)['">]""")
 _NAME = re.compile(r"\w+")
+_GO_MODULE = re.compile(rb'^module\s+"?([^\s"]+)', re.M)
 
 
 def language(path: str) -> str | None:
@@ -179,6 +180,8 @@ def parse(path: str, source: bytes) -> tuple[list, list, list]:
     """Return (symbols, imports, calls): (kind, name, start, end), module, (name, line)."""
     lang = language(path)
     symbols, imports, calls = [], [], []
+    if PurePosixPath(path).name == "go.mod":  # the module path its imports start with
+        return symbols, [m.decode(errors="replace") for m in _GO_MODULE.findall(source)[:1]], calls
     if lang is None or len(source) > MAX_SOURCE or b"\0" in source:
         return symbols, imports, calls
     stack = [Parser(_grammar(lang)).parse(source).root_node]

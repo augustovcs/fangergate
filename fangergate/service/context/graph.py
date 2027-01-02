@@ -19,7 +19,7 @@ from pathlib import Path
 from fangergate.service.context import repo
 from fangergate.service.context.parse import EXTENSIONS, language, parse
 
-VERSION = 1  # bump when parsing or resolution changes: the cache is rebuilt
+VERSION = 2  # bump when parsing or resolution changes: the cache is rebuilt
 MAX_FILES = 20_000
 
 _SCHEMA = """
@@ -37,6 +37,13 @@ _TEST_PATH = re.compile(
     r"|(_test|_spec|\.test|\.spec)\.\w+$|Tests?\.(java|cs|php)$"
 )
 _SCRIPT = ("javascript", "typescript", "tsx")
+_JS_SUFFIX = re.compile(r"\.[mc]?jsx?$")
+# Languages whose files may import and call one another.
+_FAMILIES = dict.fromkeys(_SCRIPT, "script") | {"c": "c", "cpp": "c"}
+# Where the last part of a module may name a symbol of the file, not a file.
+_NAMES_SYMBOLS = ("python", "java", "csharp", "rust", "php")
+# File names that say nothing about what a test of the same name covers.
+_GENERIC = frozenset({"", "__init__", "index", "mod", "main", "lib"})
 
 
 @dataclass
@@ -63,6 +70,29 @@ def _stem(path: str) -> str:
     return posixpath.splitext(path)[0]
 
 
+def _family(path: str) -> str | None:
+    lang = language(path)
+    return _FAMILIES.get(lang, lang)
+
+
+def _above(path: str, name: str) -> str:
+    """The folders of `path` that come before `name`, one of its trailing runs."""
+    for base in (path, _stem(path), posixpath.dirname(path)):
+        if base == name or base.endswith("/" + name):
+            return base[: -len(name)].rstrip("/")
+    return ""
+
+
+def _shared(a: str, b: str) -> int:
+    """How many leading folders two paths have in common."""
+    count = 0
+    for x, y in zip(a.split("/")[:-1], b.split("/")[:-1]):
+        if x != y:
+            break
+        count += 1
+    return count
+
+
 class Graph:
     def __init__(self, files: dict[str, File]):
         self.files = files
@@ -84,24 +114,59 @@ class Graph:
                     index["/".join(parts[start:])].append(path)
         return index
 
+    @cached_property
+    def _go_modules(self) -> dict[str, str]:
+        """Directory of each Go module of the repository, from its go.mod."""
+        found = {}
+        for path in sorted(self.files, key=lambda p: (p.count("/"), p), reverse=True):
+            if posixpath.basename(path) == "go.mod" and self.files[path].imports:
+                found[self.files[path].imports[0]] = posixpath.dirname(path)
+        return found
+
+    @cached_property
+    def _packages(self) -> dict[str, list[str]]:
+        """The Go files of each directory that another package can import."""
+        index = defaultdict(list)
+        for path in self.files:
+            if path.endswith(".go") and not path.endswith("_test.go"):
+                index[posixpath.dirname(path)].append(path)
+        return index
+
+    def _go(self, module: str) -> list[str]:
+        parts = module.split("/")
+        for end in range(len(parts), 0, -1):
+            root = self._go_modules.get("/".join(parts[:end]))
+            if root is not None:
+                return self._packages.get(posixpath.join(root, *parts[end:]).rstrip("/"), [])
+        return self._packages.get(f"vendor/{module}", [])  # else the standard library
+
     def resolve(self, source: str, module: str) -> list[str]:
         """Files of the repository that `module`, written in `source`, may mean."""
         lang = language(source)
+        if lang is None:
+            return []
+        if lang == "go" and self._go_modules:
+            return [p for p in self._go(module) if p != source]
         here = posixpath.dirname(source)
+        exact = False  # a path from the root of the repository, not a suffix
         if lang == "python":
             dots = len(module) - len(module.lstrip("."))
             target = module.lstrip(".").replace(".", "/")
             if dots:
+                exact = True
                 base = here.split("/")[: len(here.split("/")) - dots + 1] if here else []
                 target = "/".join([*base, target]).strip("/")
         elif lang in _SCRIPT:
             if module.startswith("."):
+                exact = True
                 target = posixpath.normpath(posixpath.join(here, module))
+                target = "" if target == "." else target
             elif module.startswith(("@/", "~/")):
                 target = module[2:]
             else:
                 return []  # a package, not a file of this repository
         elif module.startswith("./"):
+            exact = True
             target = posixpath.normpath(posixpath.join(here, module))
         elif lang in ("c", "cpp", "ruby") or (lang == "php" and "/" in module):
             target = module
@@ -114,17 +179,33 @@ class Graph:
             target = module.replace("\\", "/").replace(".", "/").strip("/")
 
         parts = target.split("/")
-        tries = ["/".join(parts)]
+        tries = [target]
+        if lang in _SCRIPT and _JS_SUFFIX.search(target):  # "./a.js" is written for a.ts
+            tries.append(_JS_SUFFIX.sub("", target))
+        if lang == "rust" and exact and posixpath.basename(_stem(source)) not in _GENERIC:
+            tries.insert(0, f"{_stem(source)}/{posixpath.basename(target)}")  # `mod x;`
         if lang in ("java", "csharp", "go", "php", "rust"):  # roots that are not folders
             tries += ["/".join(parts[i:]) for i in range(1, len(parts) - 1)]
-        if len(parts) > 1 and lang != "go":  # the last part may be a symbol
+        if len(parts) > 1 and lang in _NAMES_SYMBOLS:
             tries.append("/".join(parts[:-1]))
-        if lang == "go" and len(parts) > 1:
-            tries.append(parts[-1])
+        family = _family(source)
         for candidate in tries:
-            found = [p for p in self._by_suffix.get(candidate, ()) if p != source]
+            found = [
+                p
+                for p in self._by_suffix.get(candidate, ())
+                if p != source and _family(p) == family
+            ]
+            if exact:
+                found = [p for p in found if not _above(p, candidate)]
+            elif lang == "python":  # `import json` is not a json.py deep in a package
+                found = [
+                    p
+                    for p in found
+                    if not (top := _above(p, candidate)) or f"{top}/__init__.py" not in self.files
+                ]
             if found:
-                return found
+                near = max(_shared(source, p) for p in found)
+                return [p for p in found if _shared(source, p) == near]
         return []
 
     @cached_property
@@ -191,7 +272,11 @@ def cache_path(repo_dir: str) -> Path:
 
 
 def _sources(tree: dict[str, str]) -> dict[str, str]:
-    found = {p: oid for p, oid in tree.items() if p.rsplit(".", 1)[-1].lower() in EXTENSIONS}
+    found = {
+        p: oid
+        for p, oid in tree.items()
+        if p.rsplit(".", 1)[-1].lower() in EXTENSIONS or posixpath.basename(p) == "go.mod"
+    }
     # shortcut: a repository past the cap has a partial graph; page it if one appears.
     return dict(sorted(found.items())[:MAX_FILES])
 
