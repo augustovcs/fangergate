@@ -31,11 +31,15 @@ LOOSENED = ("assert-loosened", "violated")
         "x = f()\nif False:\n    assert x == 1",
         "x = f()\nwhile False:\n    assert x == 1",
         "x = f()\nfor _ in []:\n    assert x == 1",
-        "x = f()\nif os.getenv('CI'):\n    pytest.skip('later')\nassert x == 1",
     ],
 )
 def test_assert_that_no_longer_counts(after):
     assert LOOSENED in run(PLAIN, after)
+
+
+def test_a_skip_before_the_assert_is_reported_as_a_skip():
+    after = "x = f()\nif os.getenv('CI'):\n    pytest.skip('later')\nassert x == 1"
+    assert run(PLAIN, after) == [("skipped", "violated")]
 
 
 @pytest.mark.parametrize(
