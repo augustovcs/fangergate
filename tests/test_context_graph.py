@@ -1,0 +1,71 @@
+import sqlite3
+
+import pytest
+from context_repo import commit, make
+
+from fangergate.service.context import graph
+from fangergate.service.context.parse import parse
+
+SAMPLES = {
+    "a.py": "from pkg.b import f\nclass C:\n    def m(self):\n        f()\n",
+    "a.js": "import {f} from './b'\nclass C { m() { f() } }\n",
+    "a.ts": "import {f} from './b'\nconst m = (): void => { f() }\n",
+    "a.tsx": "import {f} from './b'\nfunction C() { f(); return <p/> }\n",
+    "a.go": 'package p\nimport "x/pkg/b"\nfunc m() { b.f() }\n',
+    "A.java": "import pkg.b;\nclass C { void m() { f(); } }\n",
+    "a.cs": "using Pkg.B;\nclass C { void m() { f(); } }\n",
+    "a.rs": "use crate::pkg::b;\nfn m() { b::f(); }\n",
+    "a.c": '#include "pkg/b.h"\nvoid m(void) { f(); }\n',
+    "a.cpp": '#include "pkg/b.h"\nclass C { void m() { f(); } };\n',
+    "a.rb": "require_relative 'b'\nclass C\n  def m\n    f()\n  end\nend\n",
+    "a.php": "<?php\nuse Pkg\\B;\nfunction m() { f(); }\n",
+}
+
+
+@pytest.mark.parametrize("path", SAMPLES)
+def test_reads_definitions_imports_and_calls_of_each_language(path):
+    symbols, imports, calls = parse(path, SAMPLES[path].encode())
+    assert {"m", "C"} & {name for _, name, _, _ in symbols}
+    assert any("b" in module.lower() for module in imports)
+    assert "f" in {name for name, _ in calls}
+
+
+def test_hostile_or_broken_source_does_not_raise():
+    assert parse("x.py", b"(" * 100_000)
+    assert parse("x.js", b"\xff\xfe {{{")
+
+
+def test_relates_files_by_import_call_and_test(tmp_path):
+    sha = make(
+        tmp_path / "r",
+        {
+            "src/shop/order.py": "def total(x):\n    return x\n",
+            "src/shop/cart.py": "from .order import total\ndef pay():\n    total(1)\n",
+            "tests/test_order.py": "from shop.order import total\ndef test_total():\n    total(1)\n",
+            "web/b.ts": "export function go() {}\n",
+            "web/a.ts": "import {go} from './b'\ngo()\n",
+        },
+    )
+    built, _ = graph.base_graph(str(tmp_path / "r"), sha)
+    order = "src/shop/order.py"
+    assert {e.src for e in built.into(order, "imports")} == {"src/shop/cart.py", "tests/test_order.py"}
+    assert {(e.src, e.name) for e in built.into(order, "calls")} >= {("src/shop/cart.py", "total")}
+    assert [e.src for e in built.into(order, "tests")] == ["tests/test_order.py"]
+    assert [e.dst for e in built.out("web/a.ts", "imports")] == ["web/b.ts"]
+
+
+def test_only_changed_files_are_parsed_again_and_head_is_overlaid(tmp_path):
+    directory = tmp_path / "r"
+    base = make(directory, {"a.py": "def a():\n    pass\n", "b.py": "def b():\n    pass\n"})
+    where = str(directory)
+    assert graph.base_graph(where, base)[1] == ["a.py", "b.py"]
+    assert graph.base_graph(where, base)[1] == []
+
+    head = commit(directory, {"a.py": "def renamed():\n    pass\n", "b.py": None})
+    built = graph.head_graph(where, graph.base_graph(where, base)[0], base, head)
+    assert list(built.files) == ["a.py"]
+    assert built.files["a.py"].symbols[0][1] == "renamed"
+
+    assert graph.base_graph(where, head)[1] == ["a.py"]
+    with sqlite3.connect(graph.cache_path(where)) as db:
+        assert db.execute("SELECT name FROM symbols").fetchall() == [("renamed",)]
