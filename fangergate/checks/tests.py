@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from fangergate.checks.asserts import asserts, constants, dotted, loosened, show
+from fangergate.checks.pytest_config import CONFIG_FILES, narrowed
 from fangergate.checks.removed import Codebase
 from fangergate.domain.rule import Change, Rule, not_verifiable, violated
 from fangergate.domain.run import Violation
@@ -54,6 +55,9 @@ def check(
     for change in changes:
         path = change.file.path
         old_path = change.file.old_path or path
+        if PurePosixPath(path).name in CONFIG_FILES:
+            found += _configuration(change, head_paths)
+            continue
         was_test = _is_python_test(old_path)
         is_test = _is_python_test(path)
         if not (was_test or is_test):
@@ -85,6 +89,18 @@ def check(
     for old, new in pairs:
         found += _compare(old, new)
     return found
+
+
+def _configuration(change: Change, head_paths: frozenset[str]) -> list[Violation]:
+    path = change.file.path
+    if change.unreadable:
+        return [not_verifiable(SKIPPED.id, path, change.unreadable)]
+    try:
+        less = narrowed(path, change.base, change.head, head_paths)
+    except ValueError:
+        why = "the pytest configuration could not be parsed"
+        return [not_verifiable(SKIPPED.id, path, why)]
+    return [violated(SKIPPED.id, path, line, evidence) for evidence, line in less]
 
 
 def _unknown(path: str, why: str) -> list[Violation]:
@@ -250,6 +266,8 @@ def _conftest(path: str, base: ast.Module | None, head: ast.Module) -> list[Viol
             if isinstance(node, (ast.Assign, ast.AugAssign, ast.Call)):
                 if "collect_ignore" in ast.dump(node):
                     found[ast.dump(node)] = node
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _drops(node):
+                found[ast.dump(node)] = node
             if isinstance(node, ast.Call) and dotted(node).endswith("add_marker"):
                 found |= {_key(m): m for a in node.args for m in _markers(a)}
         return found
@@ -259,6 +277,24 @@ def _conftest(path: str, base: ast.Module | None, head: ast.Module) -> list[Viol
         violated(SKIPPED.id, path, new[key].lineno, f"conftest disables: {show(new[key])}")
         for key in new.keys() - old.keys()
     ]
+
+
+def _drops(hook: ast.FunctionDef) -> bool:
+    """A collection hook that can leave tests out."""
+    if hook.name in ("pytest_ignore_collect", "pytest_collection"):
+        return True
+    if hook.name != "pytest_collection_modifyitems":
+        return False
+    text = ast.dump(hook)
+    if "pytest_deselected" in text:
+        return True
+    for node in ast.walk(hook):
+        if isinstance(node, ast.Call) and dotted(node) in ("items.pop", "items.remove", "items.clear"):
+            return True
+        if isinstance(node, (ast.Subscript, ast.Name)) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            if dotted(getattr(node, "value", node)) == "items":
+                return True
+    return False
 
 
 def _cases(function: ast.AST) -> int | None:
