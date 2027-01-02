@@ -1,0 +1,108 @@
+# FangerGate's own rules. Nothing here is fetched at run time.
+rules:
+  - id: python-dynamic-code
+    languages: [python]
+    severity: ERROR
+    message: eval or exec of a value built at run time
+    patterns:
+      - pattern-either:
+          - pattern: eval($X, ...)
+          - pattern: exec($X, ...)
+      - pattern-not: eval("...", ...)
+      - pattern-not: exec("...", ...)
+  - id: python-shell
+    languages: [python]
+    severity: ERROR
+    message: command run through a shell
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: os.system($X)
+              - pattern: os.popen($X, ...)
+          - pattern-not: os.system("...")
+          - pattern-not: os.popen("...", ...)
+  - id: python-unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: deserialization that can run code
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: marshal.loads(...)
+      - pattern: yaml.unsafe_load(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader)
+          - pattern-not: yaml.load(..., Loader=yaml.CSafeLoader)
+          - pattern-not: yaml.load(..., yaml.SafeLoader)
+  - id: python-no-tls-check
+    languages: [python]
+    severity: ERROR
+    message: TLS or token signature verification turned off
+    pattern-either:
+      - pattern: requests.$F(..., verify=False, ...)
+      - pattern: httpx.$F(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: $CONTEXT.check_hostname = False
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+  - id: python-weak-hash
+    languages: [python]
+    severity: WARNING
+    message: MD5 or SHA-1 is not safe for security
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+      - pattern-not: hashlib.md5(..., usedforsecurity=False)
+      - pattern-not: hashlib.sha1(..., usedforsecurity=False)
+  - id: python-sql-built-by-hand
+    languages: [python]
+    severity: ERROR
+    message: SQL built from strings instead of parameters
+    pattern-either:
+      - pattern: $DB.execute(f"...{$X}...", ...)
+      - pattern: $DB.execute("..." % $X, ...)
+      - pattern: $DB.execute("...".format(...), ...)
+      - pattern: $DB.execute("..." + $X, ...)
+  - id: python-unsafe-tempfile
+    languages: [python]
+    severity: WARNING
+    message: tempfile.mktemp is open to a race
+    pattern: tempfile.mktemp(...)
+  - id: js-dynamic-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval or Function of a value built at run time
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(..., $X)
+      - pattern-not: eval("...")
+      - pattern-not: new Function(..., "...")
+  - id: js-unsafe-html
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: HTML injected without escaping
+    pattern-either:
+      - patterns:
+          - pattern: $E.innerHTML = $X
+          - pattern-not: $E.innerHTML = "..."
+      - pattern: 'document.write($X)'
+      - pattern: '{dangerouslySetInnerHTML: $X}'
+  - id: js-shell
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: shell command built from a template
+    pattern-either:
+      - pattern: exec(`...${$X}...`, ...)
+      - pattern: execSync(`...${$X}...`, ...)
+      - pattern: $CP.exec(`...${$X}...`, ...)
+      - pattern: $CP.execSync(`...${$X}...`, ...)
+  - id: js-no-tls-check
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: TLS verification turned off
+    pattern-either:
+      - pattern: '{rejectUnauthorized: false}'
+      - pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = $X
