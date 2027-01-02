@@ -16,7 +16,7 @@ Coding agents now write pull requests and review them too. FangerGate audits tha
 
 It is meant for teams, or single developers, who let agents open and review pull requests and need proof that the rules were followed.
 
-> **Status:** in development. The API accepts a pull request and lists the files it changes; no check or verdict yet. The sections below describe the design.
+> **Status:** in development. Pull requests get a verdict from the static rules of stage 1. The sections below also describe what is not built yet; the [roadmap](#roadmap) says which is which.
 
 ## Quick start
 
@@ -83,6 +83,24 @@ from fangergate.api import routes  # domain must not import api
 **What happens.** The agent re-reads the same files in a loop, or forgets an instruction after its context is compacted.
 
 **How FangerGate finds it.** The workflow sends events (step, tool, tokens), and FangerGate looks for the loop or the broken rule.
+
+## Three stages of validation
+
+1. **Without executing code** (rules on the text of the change). Being built now.
+2. **With code execution**: tests, mutants and a sandbox ([#10](https://github.com/augustovcs/fangergate/issues/10)). Not built.
+3. **An LLM on top of the code**, through AWS Bedrock, for what rules cannot decide. Not built.
+
+The verdict judges the pull request. FangerGate never changes its code.
+
+### What stage 1 checks today
+
+| Rule | Catches | Misses |
+|---|---|---|
+| `tests.deleted` | a Python test or a literal `parametrize` case that disappeared; a test renamed or moved with its body or name kept is not one | pytest configuration that stops collecting tests (`testpaths`, `addopts`) |
+| `tests.skipped` | new `skip`, `skipif`, `xfail`, `pytestmark`, `pytest.skip()`, `__test__ = False`, `collect_ignore` | aliased markers, a changed `if` around an existing skip, an early `return` |
+| `tests.assert-loosened` | an assert removed, or replaced by a weaker kind (`== 90` to `> 0`) | another expected value (`== 90` to `== 0`), a wider `approx` tolerance, asserts in helpers or fixtures, `try/except` around them |
+
+Only Python tests are understood: a change to existing tests in another language is `not_verifiable`, as is a file that cannot be read or parsed (over 1 MiB, submodule, symlink, syntax error).
 
 ## How it works
 
@@ -173,9 +191,11 @@ A layer imports only the layers below it, and a test enforces that.
 - [x] FastAPI skeleton: health, auth, error format
 - [x] Runs and pull request cloning
 - [x] Automatic intake through a GitHub webhook
-- [ ] Deterministic checks for Python
+- [x] Stage 1: verdict and weakened-test rules for Python
+- [ ] Stage 1: forbidden imports, secrets, insecure patterns
+- [ ] Stage 2: run the tests and mutants in a sandbox
 - [ ] Trap pull requests and scorecard
-- [ ] Semantic check, reviewer drift, context audit
+- [ ] Stage 3: semantic check with AWS Bedrock, reviewer drift, context audit
 - [ ] Evaluation of the semantic check on a labelled set
 - [ ] Prompt injection tests
 - [ ] Claim extraction from the PR description
