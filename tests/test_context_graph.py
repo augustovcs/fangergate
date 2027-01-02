@@ -102,6 +102,7 @@ def imported(files: dict[str, tuple]) -> graph.Graph:
         ("a/x.c", "gone/y.h", ["gone.c"], []),
         # `mod x;` outside mod.rs, lib.rs and main.rs
         ("src/a.rs", "./b", ["src/a/b.rs"], ["src/a/b.rs"]),
+        ("one/src/a.rs", "crate::b::X", ["one/src/lib.rs", "two/src/b.rs"], []),
     ],
 )
 def test_resolves_a_module_only_to_files_it_can_mean(source, module, others, expected):
@@ -149,3 +150,15 @@ def test_a_changed_file_past_the_cap_is_in_the_head_graph(tmp_path, monkeypatch)
     built = graph.head_graph(str(directory), graph.base_graph(str(directory), base)[0], base, head)
     assert list(built.files) == ["a.py", "z.py"]
     assert built.files["z.py"].symbols[0][1] == "z2"
+
+
+@pytest.mark.parametrize(
+    "path, source, expected",
+    [
+        ("a.go", "package p\nfunc m() { sets.New[string](); sets.New[map[string]int](1) }\n", "New"),
+        ("a.rb", "def m\n  x.empty?\nend\n", "empty?"),
+        ("a.py", "def m():\n    super().save()\n", "save"),
+    ],
+)
+def test_names_what_is_called(path, source, expected):
+    assert {name for name, _ in parse(path, source.encode())[2]} == {expected}

@@ -89,6 +89,8 @@ _CALLS = {
 }
 _STRING = re.compile(r"""['"<]([^'"<>]+)['">]""")
 _NAME = re.compile(r"\w+")
+_RUBY_NAME = re.compile(r"\w+[?!]?")  # `empty?` and `empty` are different methods
+_INDEX = re.compile(r"\[[^\[\]]*\]$")  # type arguments in `New[string]`, Go and Python
 _GO_MODULE = re.compile(rb'^module\s+"?([^\s"]+)', re.M)
 
 
@@ -201,8 +203,11 @@ def parse(path: str, source: bytes) -> tuple[list, list, list]:
             if called is None and field == "type" and node.named_children:
                 called = node.named_children[0]  # PHP's `new X`
             # The last word before any type arguments: a.b.run<T> is "run".
-            words = _NAME.findall(_text(called).split("<")[0][-200:])
-            if words:
+            text = _text(called).split("<")[0][-200:]
+            while (bare := _INDEX.sub("", text)) != text:
+                text = bare
+            words = (_RUBY_NAME if lang == "ruby" else _NAME).findall(text)
+            if words and words[-1] != "super":  # the parent's method, not one named super
                 calls.append((words[-1], line))
                 break
     return symbols, imports, calls

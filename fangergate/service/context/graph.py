@@ -19,7 +19,7 @@ from pathlib import Path
 from fangergate.service.context import repo
 from fangergate.service.context.parse import EXTENSIONS, language, parse
 
-VERSION = 3  # bump when parsing or resolution changes: the cache is rebuilt
+VERSION = 4  # bump when parsing or resolution changes: the cache is rebuilt
 MAX_FILES = 20_000
 
 _SCHEMA = """
@@ -139,6 +139,16 @@ class Graph:
                 return self._packages.get(posixpath.join(root, *parts[end:]).rstrip("/"), [])
         return self._packages.get(f"vendor/{module}", [])  # else the standard library
 
+    def _crate(self, source: str) -> str:
+        """The folder of the Rust crate of `source`, "" when it is not known."""
+        parts = source.split("/")[:-1]
+        while parts:
+            root = "/".join(parts) + "/"
+            if f"{root}lib.rs" in self.files or f"{root}main.rs" in self.files:
+                return root
+            parts.pop()
+        return ""
+
     def resolve(self, source: str, module: str) -> list[str]:
         """Files of the repository that `module`, written in `source`, may mean."""
         lang = language(source)
@@ -202,6 +212,8 @@ class Graph:
                     for p in found
                     if not (top := _above(p, candidate)) or f"{top}/__init__.py" not in self.files
                 ]
+            if module.startswith("crate::") and (root := self._crate(source)):
+                found = [p for p in found if p.startswith(root)]
             if found:
                 near = max(_shared(source, p) for p in found)
                 return [p for p in found if _shared(source, p) == near]
