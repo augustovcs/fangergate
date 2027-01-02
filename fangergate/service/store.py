@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS runs (
 """
 
 # Columns added after the first release: older volumes get them on startup.
-_ADDED = ("dedup_key",)
+_ADDED = ("dedup_key", "verdict")
 
 # A run that errored was not audited, so the same head may be tried again.
 _DEDUP = (
@@ -69,7 +69,7 @@ class RunStore:
 
     def fail_unfinished(self, error: str, finished_at: str) -> None:
         self._execute(
-            "UPDATE runs SET status = ?, error = ?, finished_at = ?"
+            "UPDATE runs SET status = ?, error = ?, finished_at = ?, verdict = 'error'"
             " WHERE status IN (?, ?)",
             (Status.ERROR, error, finished_at, Status.QUEUED, Status.RUNNING),
         )

@@ -16,7 +16,7 @@ def test_created_run_can_be_read_back(client):
     created = client.post("/api/v1/runs", json={"pr_url": PR})
     assert created.status_code == 202
     run = client.get(f"/api/v1/runs/{created.json()['id']}").json()
-    assert (run["pr_url"], run["ruleset"], run["verdict"]) == (PR, "default", None)
+    assert (run["pr_url"], run["ruleset"], run["verdict"]) == (PR, "default", "error")
     assert run["created_at"].endswith("Z")
 
 
