@@ -42,6 +42,13 @@ class RunStore:
             f"INSERT OR REPLACE INTO runs ({columns}) VALUES ({placeholders})", row
         )
 
+    def fail_unfinished(self, error: str, finished_at: str) -> None:
+        self._execute(
+            "UPDATE runs SET status = ?, error = ?, finished_at = ?"
+            " WHERE status IN (?, ?)",
+            (Status.ERROR, error, finished_at, Status.QUEUED, Status.RUNNING),
+        )
+
     def get(self, run_id: str) -> Run | None:
         rows = self._execute("SELECT * FROM runs WHERE id = ?", (run_id,))
         if not rows:

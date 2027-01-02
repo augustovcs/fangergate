@@ -3,11 +3,11 @@
 from dataclasses import asdict
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, field_validator
 
 from fangergate.service.github import parse_pr_url
-from fangergate.service.runs import create_run
+from fangergate.service.runs import create_run, execute_run
 
 
 class NewRun(BaseModel):
@@ -23,8 +23,10 @@ class NewRun(BaseModel):
 
 def add_run_routes(router: APIRouter) -> None:
     @router.post("/runs", status_code=202)
-    def post_run(body: NewRun, request: Request) -> dict:
-        run = create_run(request.app.state.store, body.pr_url, body.ruleset)
+    def post_run(body: NewRun, request: Request, tasks: BackgroundTasks) -> dict:
+        store = request.app.state.store
+        run = create_run(store, body.pr_url, body.ruleset)
+        tasks.add_task(execute_run, store, run)
         return {"id": run.id, "status": run.status}
 
     @router.get("/runs/{run_id}")

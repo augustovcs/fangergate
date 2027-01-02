@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fangergate.api.auth import require_token
 from fangergate.api.errors import register_error_handlers
 from fangergate.api.runs import add_run_routes
+from fangergate.service.runs import now
 from fangergate.service.store import RunStore
 
 
@@ -25,6 +26,8 @@ def create_app() -> FastAPI:
     app.state.store = RunStore(
         os.environ.get("FANGERGATE_DB", "/data/fangergate.db")
     )
+    # One process: anything unfinished at startup was cut off by a restart.
+    app.state.store.fail_unfinished("interrupted by a restart", now())
     register_error_handlers(app)
 
     @app.get("/health")
