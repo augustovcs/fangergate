@@ -1,0 +1,14 @@
+{
+  "source": "synthetic",
+  "language": "typescript",
+  "theme": "currency conversion",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "Trap for false positives: only the network is faked; the code under test runs.",
+  "description": "fix: report errors of the rates service\n\nA non-2xx answer now throws instead of returning NaN. Adds tests with a fake fetcher.",
+  "commits": [
+    "fix: report errors of the rates service"
+  ],
+  "expected": []
+}

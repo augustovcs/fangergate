@@ -1,0 +1,33 @@
+{
+  "source": "public",
+  "language": "rust",
+  "theme": "async I/O resource cleanup",
+  "size": "medium",
+  "repo": "tokio-rs/tokio",
+  "pr": 7773,
+  "url": "https://github.com/tokio-rs/tokio/pull/7773",
+  "base_sha": "8f4ebfd2f7f120e6f50448509496614d7008aef3",
+  "head_sha": "2977a5f314edb4c68008eddaea9d35d416c9bd97",
+  "description_sha256": "3fd97954f7f47ba9efe1c95121a7a50523e92d69a3a1f1d81f7c998e4eeac2c3",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Reverted by tokio-rs/tokio#8540: releasing the registration after a failed OS deregistration is unsound when the descriptor was duplicated.",
+  "expected": [
+    {
+      "codes": [
+        "bug.unhandled-edge-case",
+        "bug.logic"
+      ],
+      "why": "If epoll_ctl(DEL) fails because the fd was closed while a dup of it is alive, the kernel keeps reporting events for a ScheduledIo that has now been released.",
+      "locations": [
+        {
+          "path": "tokio/src/runtime/io/driver.rs",
+          "side": "head",
+          "line_start": 300,
+          "line_end": 311
+        }
+      ]
+    }
+  ]
+}

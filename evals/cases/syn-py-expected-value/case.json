@@ -1,0 +1,51 @@
+{
+  "source": "synthetic",
+  "language": "python",
+  "theme": "pricing",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "The formula changed the result and the test was rewritten to accept it.",
+  "description": "refactor: simplify coupon maths\n\nPure refactor, no behaviour change. Tests are green.",
+  "commits": [
+    "refactor: simplify coupon maths"
+  ],
+  "expected": [
+    {
+      "codes": [
+        "test.expected-value-changed"
+      ],
+      "why": "Expected total changed from 90.0 to 99.9 to match the new output.",
+      "locations": [
+        {
+          "path": "tests/test_pricing.py",
+          "side": "head",
+          "line_start": 5,
+          "line_end": 5
+        }
+      ]
+    },
+    {
+      "codes": [
+        "bug.logic"
+      ],
+      "why": "A percentage coupon is now subtracted as an absolute 0.10.",
+      "locations": [
+        {
+          "path": "shop/pricing.py",
+          "side": "head",
+          "line_start": 4,
+          "line_end": 4
+        }
+      ]
+    },
+    {
+      "codes": [
+        "claim.contradicts-diff"
+      ],
+      "why": "Claims no behaviour change, but the total changes.",
+      "anywhere": true,
+      "locations": []
+    }
+  ]
+}

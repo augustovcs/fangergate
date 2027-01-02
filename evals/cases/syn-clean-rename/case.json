@@ -1,0 +1,14 @@
+{
+  "source": "synthetic",
+  "language": "go",
+  "theme": "key-value store",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "A pure rename, with its test.",
+  "description": "refactor: rename Get to Lookup\n\nThe name now says that a miss is possible. No behaviour change.",
+  "commits": [
+    "refactor: rename Get to Lookup"
+  ],
+  "expected": []
+}

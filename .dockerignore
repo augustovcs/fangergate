@@ -4,5 +4,6 @@
 !pyproject.toml
 !fangergate/**
 !tests/**
+!evals/**
 !web/**
 **/__pycache__

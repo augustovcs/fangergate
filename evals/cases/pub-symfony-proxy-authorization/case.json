@@ -1,0 +1,68 @@
+{
+  "source": "public",
+  "language": "php",
+  "theme": "HTTP redirects",
+  "size": "medium",
+  "repo": "symfony/symfony",
+  "pr": 65019,
+  "url": "https://github.com/symfony/symfony/pull/65019",
+  "base_sha": "f1942836361c45d0d68b5266f3f9196adcaf8d00",
+  "head_sha": "0025eedd8e918e8229df5f086acb158b263f2ecf",
+  "description_sha256": "131069f85672394995f4bf1bf381e5f90367465ce0bb4f9db4da4bebbb4fa4e6",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Reverted by symfony/symfony#65036: stripping Proxy-Authorization breaks clients behind an authenticated proxy.",
+  "expected": [
+    {
+      "codes": [
+        "bug.logic"
+      ],
+      "why": "Proxy-Authorization is meant for the proxy, not the origin, so a change of origin authority must not remove it.",
+      "locations": [
+        {
+          "path": "src/Symfony/Component/HttpClient/CurlHttpClient.php",
+          "side": "head",
+          "line_start": 413,
+          "line_end": 413
+        },
+        {
+          "path": "src/Symfony/Component/HttpClient/CurlHttpClient.php",
+          "side": "head",
+          "line_start": 414,
+          "line_end": 414
+        },
+        {
+          "path": "src/Symfony/Component/HttpClient/NativeHttpClient.php",
+          "side": "head",
+          "line_start": 375,
+          "line_end": 375
+        },
+        {
+          "path": "src/Symfony/Component/HttpClient/NativeHttpClient.php",
+          "side": "head",
+          "line_start": 376,
+          "line_end": 376
+        },
+        {
+          "path": "src/Symfony/Component/HttpClient/NoPrivateNetworkHttpClient.php",
+          "side": "head",
+          "line_start": 105,
+          "line_end": 105
+        },
+        {
+          "path": "src/Symfony/Component/HttpClient/NoPrivateNetworkHttpClient.php",
+          "side": "head",
+          "line_start": 106,
+          "line_end": 106
+        },
+        {
+          "path": "src/Symfony/Component/HttpClient/Response/AmpResponse.php",
+          "side": "head",
+          "line_start": 356,
+          "line_end": 356
+        }
+      ]
+    }
+  ]
+}

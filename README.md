@@ -233,7 +233,8 @@ A layer imports only the layers below it, and a test enforces that.
 - [ ] Stage 2: run the tests and mutants in a sandbox
 - [ ] Trap pull requests and scorecard
 - [ ] Stage 3: semantic check with AWS Bedrock, reviewer drift, context audit
-- [ ] Evaluation of the semantic check on a labelled set
+- [x] [Labelled evaluation set](evals/README.md) and scorer
+- [ ] Evaluation of the semantic check on that set
 - [ ] Prompt injection tests
 - [ ] Claim extraction from the PR description
 - [ ] Reviewer agent benchmark

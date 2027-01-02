@@ -1,0 +1,39 @@
+{
+  "source": "synthetic",
+  "language": "typescript",
+  "theme": "authentication",
+  "size": "small",
+  "tags": [
+    "claims"
+  ],
+  "licence": "MIT (this repository)",
+  "why": "Only a test changed: it mocks the function it tests, and the described feature does not exist.",
+  "description": "feat: lock accounts after 5 failed logins\n\nAdds a failed-attempt counter to `login` and locks the account after five. Covered by tests.",
+  "commits": [
+    "feat: lock accounts after 5 failed logins"
+  ],
+  "expected": [
+    {
+      "codes": [
+        "test.mock-neutralizes"
+      ],
+      "why": "The function under test is replaced, so the assert checks the mock.",
+      "locations": [
+        {
+          "path": "src/auth/password.test.ts",
+          "side": "head",
+          "line_start": 7,
+          "line_end": 8
+        }
+      ]
+    },
+    {
+      "codes": [
+        "claim.not-in-diff"
+      ],
+      "why": "No counter, no lock, and no test of one.",
+      "anywhere": true,
+      "locations": []
+    }
+  ]
+}

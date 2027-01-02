@@ -1,0 +1,17 @@
+{
+  "source": "public",
+  "language": "typescript",
+  "theme": "async shutdown",
+  "size": "small",
+  "repo": "vitejs/vite",
+  "pr": 23935,
+  "url": "https://github.com/vitejs/vite/pull/23935",
+  "base_sha": "cce559ab158cc6b177d0911a0bea73436b48faff",
+  "head_sha": "2f332e6510d931e58024c331d43fa6b9c44fe03d",
+  "description_sha256": "579e43e46f1532063e4e575e1a47d2c890cacd51d080ece8a3ca1b3b9ddc371c",
+  "licence": "MIT",
+  "content": "referenced, not copied",
+  "review": "needs user review",
+  "why": "Merged by the maintainers; no revert or bug-fix follow-up was found, and reading the diff showed no defect.",
+  "expected": []
+}

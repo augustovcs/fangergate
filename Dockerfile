@@ -40,6 +40,7 @@ RUN pip install --no-cache-dir --disable-pip-version-check -r requirements-dev.t
 COPY --chown=fangergate:fangergate pyproject.toml ./
 COPY --chown=fangergate:fangergate fangergate ./fangergate
 COPY --chown=fangergate:fangergate tests ./tests
+COPY --chown=fangergate:fangergate evals ./evals
 COPY --from=panel /src/fangergate/api/static/app.js ./fangergate/api/static/
 
 USER fangergate

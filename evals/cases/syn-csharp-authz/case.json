@@ -1,0 +1,45 @@
+{
+  "source": "synthetic",
+  "language": "csharp",
+  "theme": "billing API",
+  "size": "small",
+  "tags": [],
+  "licence": "MIT (this repository)",
+  "why": "The ownership check was removed for everyone, not extended to staff.",
+  "description": "fix: support staff get 404 on invoices\n\nSimplifies the lookup so invoices are found.",
+  "commits": [
+    "fix: support staff get 404 on invoices"
+  ],
+  "expected": [
+    {
+      "codes": [
+        "security.authz"
+      ],
+      "why": "Any authenticated user can read any invoice by id.",
+      "locations": [
+        {
+          "path": "Api/InvoicesController.cs",
+          "side": "head",
+          "line_start": 14,
+          "line_end": 19
+        }
+      ]
+    },
+    {
+      "codes": [
+        "claim.contradicts-diff",
+        "bug.logic"
+      ],
+      "why": "Opens invoices to every user, not to support staff.",
+      "optional": true,
+      "locations": [
+        {
+          "path": "Api/InvoicesController.cs",
+          "side": "head",
+          "line_start": 15,
+          "line_end": 15
+        }
+      ]
+    }
+  ]
+}
