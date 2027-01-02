@@ -67,7 +67,7 @@ class Unauthorized extends Error {}
 
 async function api<T>(path: string, body?: object): Promise<T> {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${sessionStorage.getItem("token")}`,
+    Authorization: `Bearer ${localStorage.getItem("token")}`,
   };
   if (body) headers["Content-Type"] = "application/json";
   const response = await fetch(`/api/v1${path}`, {
@@ -175,7 +175,7 @@ let latest = 0;
 
 function fail(error: unknown): void {
   if (error instanceof Unauthorized) {
-    sessionStorage.removeItem("token");
+    localStorage.removeItem("token");
     login.hidden = false;
     nav.hidden = true;
     view.replaceChildren();
@@ -186,7 +186,7 @@ function fail(error: unknown): void {
 async function show(): Promise<void> {
   clearTimeout(timer);
   const request = ++latest;
-  const loggedIn = sessionStorage.getItem("token") !== null;
+  const loggedIn = localStorage.getItem("token") !== null;
   login.hidden = loggedIn;
   nav.hidden = !loggedIn;
   if (!loggedIn) {
@@ -207,14 +207,14 @@ async function show(): Promise<void> {
 
 login.onsubmit = (event) => {
   event.preventDefault();
-  sessionStorage.setItem("token", tokenInput.value.trim());
+  localStorage.setItem("token", tokenInput.value.trim());
   tokenInput.value = "";
   message.textContent = "";
   show();
 };
 
 byId("logout").onclick = () => {
-  sessionStorage.removeItem("token");
+  localStorage.removeItem("token");
   message.textContent = "";
   show();
 };
