@@ -46,7 +46,7 @@ def changed_files(
         _git(
             directory, token, "fetch", "--quiet", "--no-tags",
             "--no-recurse-submodules", "--filter=blob:none",
-            "origin", base_sha, f"refs/pull/{number}/head",
+            "origin", base_sha, head_sha, f"refs/pull/{number}/head",
         )
         output = _git(
             directory, token, "diff", "--name-status", "-z", "-M",

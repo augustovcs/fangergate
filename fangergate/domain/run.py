@@ -30,3 +30,5 @@ class Run:
     files: list[ChangedFile] = field(default_factory=list)
     error: str | None = None
     finished_at: str | None = None
+    # Set on webhook runs: one audit per repository, pull request and head.
+    dedup_key: str | None = None

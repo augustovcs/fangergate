@@ -22,12 +22,26 @@ CREATE TABLE IF NOT EXISTS runs (
 )
 """
 
+# Columns added after the first release: older volumes get them on startup.
+_ADDED = ("dedup_key",)
+
+# A run that errored was not audited, so the same head may be tried again.
+_DEDUP = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS runs_dedup ON runs (dedup_key)"
+    " WHERE status <> 'error'"
+)
+
 
 class RunStore:
     # One connection per call: requests and background work use different threads.
     def __init__(self, path: str):
         self.path = path
         self._execute(_SCHEMA)
+        existing = {row["name"] for row in self._execute("PRAGMA table_info(runs)")}
+        for column in _ADDED:
+            if column not in existing:
+                self._execute(f"ALTER TABLE runs ADD COLUMN {column} TEXT")
+        self._execute(_DEDUP)
 
     def _execute(self, sql: str, values: tuple | dict = ()) -> list[sqlite3.Row]:
         with closing(sqlite3.connect(self.path)) as connection, connection:
@@ -38,9 +52,20 @@ class RunStore:
         row = asdict(run) | {"files": json.dumps([asdict(f) for f in run.files])}
         columns = ", ".join(row)
         placeholders = ", ".join(f":{name}" for name in row)
+        updates = ", ".join(f"{name} = excluded.{name}" for name in row)
+        # Not OR REPLACE: that would delete the other row of a duplicated head.
         self._execute(
-            f"INSERT OR REPLACE INTO runs ({columns}) VALUES ({placeholders})", row
+            f"INSERT INTO runs ({columns}) VALUES ({placeholders})"
+            f" ON CONFLICT (id) DO UPDATE SET {updates}",
+            row,
         )
+
+    def find_audit(self, dedup_key: str) -> Run | None:
+        rows = self._execute(
+            "SELECT id FROM runs WHERE dedup_key = ? AND status <> 'error'",
+            (dedup_key,),
+        )
+        return self.get(rows[0]["id"]) if rows else None
 
     def fail_unfinished(self, error: str, finished_at: str) -> None:
         self._execute(
