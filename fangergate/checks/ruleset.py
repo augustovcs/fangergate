@@ -8,10 +8,13 @@ RULES: tuple[Rule, ...] = (*tests.RULES, layers.FORBIDDEN, secrets.SECRET, patte
 
 
 def evaluate(
-    repo: str, changes: list[Change], history: list[tuple[str, bytes | None]]
+    repo: str,
+    changes: list[Change],
+    history: list[tuple[str, bytes | None]],
+    head_paths: frozenset[str],
 ) -> tuple[list[Violation], list[str]]:
     """(violations, ids of the rules that do not apply to this repository)."""
-    found = tests.check(changes) + secrets.check(changes, history)
+    found = tests.check(changes, head_paths) + secrets.check(changes, history)
     found += patterns.check(changes)
     skipped = []
     contract = layers.CONTRACTS.get(repo.lower())
