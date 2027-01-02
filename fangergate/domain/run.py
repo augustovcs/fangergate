@@ -1,0 +1,32 @@
+"""An audit run."""
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class Status(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    ERROR = "error"
+
+
+@dataclass(frozen=True)
+class ChangedFile:
+    path: str
+    change: str  # added | modified | deleted | renamed
+    old_path: str | None = None
+
+
+@dataclass(frozen=True)
+class Run:
+    id: str
+    pr_url: str
+    ruleset: str
+    status: Status
+    created_at: str
+    base_sha: str | None = None
+    head_sha: str | None = None
+    files: list[ChangedFile] = field(default_factory=list)
+    error: str | None = None
+    finished_at: str | None = None
