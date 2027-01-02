@@ -1,3 +1,4 @@
+import sqlite3
 import subprocess
 
 import pytest
@@ -126,6 +127,15 @@ def test_git_failure_does_not_leak_the_token(tmp_path):
     with pytest.raises(github.RunError) as error:
         workspace.read_changes((tmp_path / "no").as_uri(), 1, "a", "b", "s3cret")
     assert "s3cret" not in str(error.value)
+
+
+def test_reading_does_not_wait_for_a_writer(tmp_path):
+    store = RunStore(str(tmp_path / "runs.db"))
+    run = create_run(store, PR, "default")
+    writer = sqlite3.connect(tmp_path / "runs.db")
+    writer.execute("BEGIN EXCLUSIVE")
+    assert store.get(run.id) == run
+    writer.close()
 
 
 def test_restart_fails_unfinished_runs(tmp_path):

@@ -36,6 +36,8 @@ class RunStore:
     # One connection per call: requests and background work use different threads.
     def __init__(self, path: str):
         self.path = path
+        # Readers never wait for the writer; the mode is kept in the file.
+        self._execute("PRAGMA journal_mode = WAL")
         self._execute(_SCHEMA)
         existing = {row["name"] for row in self._execute("PRAGMA table_info(runs)")}
         for column in _ADDED:
