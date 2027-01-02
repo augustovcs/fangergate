@@ -196,3 +196,43 @@ def run_cost(run_id: str) -> float:
         return connection.execute(
             "SELECT total(cost) FROM llm_calls WHERE run_id = ?", (run_id,)
         ).fetchone()[0]
+
+
+def run_calls(run_id: str) -> list[dict]:
+    """The paid calls of a run, by role and model. Never their content."""
+    with closing(_connect()) as connection, connection:
+        connection.row_factory = sqlite3.Row
+        rows = connection.execute(
+            "SELECT role, model, count(*) AS calls, sum(status <> 'ok') AS not_ok,"
+            " total(input_tokens) AS input_tokens, total(output_tokens) AS output_tokens,"
+            " total(cost) AS cost, total(ms) AS ms"
+            " FROM llm_calls WHERE run_id = ? GROUP BY role, model ORDER BY min(id)",
+            (run_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def spend() -> list[dict]:
+    """Used against the caps, per provider that has a price list."""
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    result = []
+    with closing(_connect()) as connection, connection:
+        for provider, prices in PRICES.items():
+            if not prices:
+                continue
+            marks = ",".join("?" * len(prices))
+            day, total = connection.execute(
+                "SELECT total(CASE WHEN substr(created_at, 1, 10) = ? THEN cost END),"
+                f" total(cost) FROM llm_calls WHERE model IN ({marks})",
+                (today, *prices),
+            ).fetchone()
+            pr_cap, day_cap, total_cap = _caps(provider)
+            result.append(
+                {
+                    "provider": provider, "date": today,
+                    "day": day, "day_cap": day_cap,
+                    "total": total, "total_cap": total_cap,
+                    "pr_cap": pr_cap,
+                }
+            )  # fmt: skip
+    return result

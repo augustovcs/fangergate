@@ -208,7 +208,7 @@ With `FANGERGATE_PUBLISH_STATUS=1`, the result of a webhook run is published as 
 
 ## Web panel
 
-Open http://localhost:8000 and log in with `FANGERGATE_API_TOKEN`. It lists the latest runs and shows each run's violations and changed files. **Re-run** starts a manual run of the same pull request at its current head; manual runs publish no commit status.
+Open http://localhost:8000 and log in with `FANGERGATE_API_TOKEN`. It lists the latest runs and shows each run's changed files and its results in two tabs, one for the rules and one for the model (also on each file's page): code, severity, catalogue text and cited code, what each of the three passes did, tokens, cost, and what was left out or not analysed. The model's own words are never shown. **Spend** shows what was used against the caps. **Re-run** starts a manual run of the same pull request at its current head; manual runs publish no commit status.
 
 Outside Docker, build the script first with `tsc -p web`.
 
@@ -225,11 +225,12 @@ The clone is deleted after the run, so the diff is stored: changed lines with th
 | `POST /webhooks/github` | GitHub `pull_request` events, signed |
 | `GET /api/v1/runs` | latest 100 runs |
 | `POST /api/v1/runs` | manual testing: `{"pr_url": "...", "ruleset": "...", "force": false}` |
-| `GET /api/v1/runs/{id}` | status, result, model, prompt version and model cost |
+| `GET /api/v1/runs/{id}` | status, result, model, prompt version, model cost and calls, steps |
 | `GET /api/v1/runs/{id}/violations` | rule, file, line, reason and evidence |
 | `GET /api/v1/files/{id}` | diff, findings and rule trace of one changed file |
 | `POST /api/v1/runs/{id}/events` | events from the agent workflow |
 | `GET /api/v1/rules` | loaded rules |
+| `GET /api/v1/spend` | model spend against the daily and total caps |
 | `GET`, `PUT /api/v1/repos/{owner}/{repo}/notes` | your notes about a repository for the review: `{"notes": "..."}`, 4000 characters at most |
 
 The `/api/v1` routes use a bearer token, and the service listens only on your machine.

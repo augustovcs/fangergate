@@ -243,3 +243,24 @@ def test_an_old_database_keeps_working(tmp_path):
         run = RunStore(path).get("a")
         assert (run.result, run.violations[0].severity) == ("failed", 8.0)
         assert run.steps == [{"name": "Result", "outcome": "failed", "ms": 1}]
+
+
+def test_the_run_records_passes_omissions_calls_and_spend(monkeypatch):
+    monkeypatch.setenv("FANGERGATE_LLM_PROVIDER", "bedrock")
+    monkeypatch.setenv("FANGERGATE_LLM_MODEL", MODEL)
+    monkeypatch.setitem(llm.PROVIDERS, "bedrock", lambda: Fake(FOUND, NOT_REFUTED, SUPPORTED))
+    image = Change(ChangedFile("i.png", "added"), None, b"\0")
+    ledger.bind("r", "o/r#1")
+
+    def build(description, commits):
+        return Context([], ["lock.json: lock file"]), None
+
+    outcome = llm.check([CHANGE, image], lambda: ("", []), "sha", set(), build)
+    assert outcome.passes["finder"] == {"calls": 1, "reused": 0, "count": 1}
+    assert outcome.passes["refuter"]["count"] == 0
+    assert outcome.passes["judge"]["count"] == 1
+    assert outcome.omitted == ["i.png: binary file, not analysed", "lock.json: lock file"]
+    assert [c["role"] for c in ledger.run_calls("r")] == ["finder", "refuter", "judge"]
+    spent = ledger.spend()[0]
+    assert spent["day"] == pytest.approx(ledger.run_cost("r")) and spent["day_cap"] == 3.0
+

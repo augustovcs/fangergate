@@ -41,3 +41,8 @@ FAILURES: dict[str, str] = {
     "context": "The semantic check did not run: the pull request could not be read for it.",
     "internal": "The semantic check did not run: internal error.",
 }
+
+
+def source_of(rule_id: str) -> str:
+    """Who reported a finding: the model ("llm") or a deterministic rule ("rules")."""
+    return "llm" if rule_id in REASONS or rule_id == NOT_COMPLETED else "rules"
