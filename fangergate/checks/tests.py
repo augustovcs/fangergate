@@ -6,10 +6,17 @@ Everything here reads the syntax tree; nothing is imported or executed.
 import ast
 import copy
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from fangergate.checks.asserts import asserts, constants, dotted, loosened, show
+from fangergate.checks.asserts import (
+    asserts,
+    constants,
+    dotted,
+    functions,
+    loosened,
+    show,
+)
 from fangergate.checks.pytest_config import CONFIG_FILES, narrowed
 from fangergate.checks.removed import Codebase
 from fangergate.domain.rule import Change, Rule, not_verifiable, violated
@@ -44,6 +51,7 @@ class _Test:
     origin: str  # path of the file before the change
     method: bool
     plain: bool  # no class around it that could run other code
+    helpers: dict = field(default_factory=dict)  # by simple name
 
 
 def check(
@@ -52,6 +60,7 @@ def check(
     found: list[Violation] = []
     before: dict[tuple[str, str], _Test] = {}
     after: dict[tuple[str, str], _Test] = {}
+    support: list[tuple[str, ast.Module | None, ast.Module | None]] = []
     for change in changes:
         path = change.file.path
         old_path = change.file.old_path or path
@@ -60,23 +69,43 @@ def check(
             continue
         was_test = _is_python_test(old_path)
         is_test = _is_python_test(path)
-        if not (was_test or is_test):
+        if not (_is_support(old_path) or _is_support(path)):
             continue
         if change.unreadable:
             found += _unknown(path, change.unreadable)
             continue
         try:
-            base = _parse(change.base) if was_test else None
-            head = _parse(change.head) if is_test else None
+            base = _parse(change.base) if _is_support(old_path) else None
+            head = _parse(change.head) if _is_support(path) else None
         except (SyntaxError, ValueError, RecursionError):
             found += _unknown(path, "the file could not be parsed")
             continue
-        if base:
+        support.append((path, base, head))
+        if base and was_test:
             before |= {(path, t.name): t for t in _tests(path, base, old_path)}
-        if head:
+        if head and is_test:
             after |= {(path, t.name): t for t in _tests(path, head, path)}
         if PurePosixPath(path).name == "conftest.py" and head:
             found += _conftest(path, base, head)
+
+    used: set[str] = set()
+    for side, tests_of in ((1, before), (2, after)):
+        shared: dict[str, ast.AST] = {}
+        for entry in support:
+            if entry[side]:
+                shared |= _by_name(entry[side])
+        for test in tests_of.values():
+            # Its own file first, then what it imports by name from the others.
+            imported = {
+                alias.asname or alias.name: shared[alias.name]
+                for node in ast.walk(test.module)
+                if isinstance(node, ast.ImportFrom)
+                for alias in node.names
+                if alias.name in shared
+            }
+            test.helpers = imported | _by_name(test.module)
+            used |= {dotted(c).rsplit(".", 1)[-1] for c in ast.walk(test.node) if isinstance(c, ast.Call)}
+    found += _support(support, used)
 
     pairs, deleted = _pair(before, after)
     code = Codebase(changes, head_paths)
@@ -101,6 +130,47 @@ def _configuration(change: Change, head_paths: frozenset[str]) -> list[Violation
         why = "the pytest configuration could not be parsed"
         return [not_verifiable(SKIPPED.id, path, why)]
     return [violated(SKIPPED.id, path, line, evidence) for evidence, line in less]
+
+
+def _by_name(module: ast.Module) -> dict[str, ast.AST]:
+    return {name.rsplit("::", 1)[-1]: node for name, node in functions(module).items()}
+
+
+def _is_support(path: str) -> bool:
+    """A test file, or code that only tests use."""
+    parts = PurePosixPath(path).parts
+    return path.endswith(".py") and (
+        _is_python_test(path) or bool({"tests", "test"} & set(parts[:-1]))
+    )
+
+
+def _support(support: list, used: set[str]) -> list[Violation]:
+    """Helpers and fixtures no changed test calls: compared on their own."""
+    heads = {
+        name: (node, head)
+        for _, _, head in support
+        if head
+        for name, node in functions(head).items()
+    }
+    found = []
+    for path, base, head in support:
+        if base is None:
+            continue
+        mine = functions(head) if head else {}
+        for name, node in functions(base).items():
+            short = name.rsplit("::", 1)[-1]
+            new, module = (mine[name], head) if name in mine else heads.get(name, (None, None))
+            fixture = any(dotted(d).endswith("fixture") for d in node.decorator_list)
+            if short in used or (new is None and not fixture):
+                continue
+            before = asserts(node, constants(base), _by_name(base))
+            after = asserts(new, constants(module), _by_name(module)) if new else []
+            for reason, evidence, line in loosened(before, after):
+                where = line or (new.lineno if new else 0)
+                found.append(
+                    Violation(LOOSENED.id, path, where, reason, f"{short}: {evidence}")
+                )
+    return found
 
 
 def _unknown(path: str, why: str) -> list[Violation]:
@@ -149,8 +219,8 @@ def _compare(old: _Test, new: _Test) -> list[Violation]:
     elif old.cases is not None and new.cases < old.cases:
         evidence = f"{new.name} went from {old.cases} to {new.cases} cases"
         found.append(violated(DELETED.id, new.path, line, evidence))
-    before = asserts(old.node, constants(old.module))
-    after = asserts(new.node, constants(new.module))
+    before = asserts(old.node, constants(old.module), old.helpers)
+    after = asserts(new.node, constants(new.module), new.helpers)
     for reason, evidence, where in loosened(before, after):
         evidence = f"{new.name}: {evidence}"
         found.append(Violation(LOOSENED.id, new.path, where or line, reason, evidence))

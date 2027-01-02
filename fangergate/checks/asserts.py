@@ -37,9 +37,34 @@ def constants(module: ast.Module) -> dict[str, ast.expr]:
     }
 
 
-def asserts(function: ast.AST, names: dict[str, ast.expr]) -> list[Assertion]:
-    """Every assertion inside a function, with what stands between it and failing."""
+def functions(module: ast.Module) -> dict[str, ast.AST]:
+    """Functions and methods by qualified name, tests apart."""
+    found: dict[str, ast.AST] = {}
+
+    def visit(body: list, prefix: str) -> None:
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                visit(node.body, f"{prefix}{node.name}::")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if not node.name.startswith("test"):
+                    found[prefix + node.name] = node
+
+    visit(module.body, "")
+    return found
+
+
+def asserts(
+    function: ast.AST,
+    names: dict[str, ast.expr],
+    helpers: dict[str, ast.AST] | None = None,
+) -> list[Assertion]:
+    """Every assertion inside a function, with what stands between it and failing.
+
+    Calls to `helpers`, by simple name, count as the assertions inside them.
+    """
     found: list[Assertion] = []
+    helpers = helpers or {}
+    inside: set[str] = set()
 
     def add(node: ast.AST, strength: int, shown: ast.AST, context: frozenset) -> None:
         shape, tolerance = _split_tolerance(node, names)
@@ -54,12 +79,19 @@ def asserts(function: ast.AST, names: dict[str, ast.expr]) -> list[Assertion]:
         for call in ast.walk(node):
             if not isinstance(call, ast.Call):
                 continue
-            name = dotted(call).rsplit(".", 1)[-1]
+            full = dotted(call)
+            name = full.rsplit(".", 1)[-1]
+            if name in helpers and full in (name, f"self.{name}"):
+                if name not in inside:
+                    inside.add(name)
+                    block(helpers[name].body, context)
+                    inside.remove(name)
+                continue
             if name in ("raises", "assertRaises", "assertRaisesRegex"):
                 strength = _raises_strength(name, call)
             elif name in ("assertTrue", "assertFalse") and call.args:
                 strength = _strength(call.args[0])
-            elif name.startswith(("assert", "assert_")):
+            elif name.lstrip("_").startswith(("assert", "check_", "verify_", "expect_")):
                 strength = _CALL_STRENGTH.get(name, _PARTIAL)
             else:
                 continue
