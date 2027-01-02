@@ -58,3 +58,15 @@ def test_unknown_run_is_404(client):
 def test_runs_need_a_token(client):
     response = client.post("/api/v1/runs", json={"pr_url": PR}, headers={"Authorization": ""})
     assert response.status_code == 401
+
+
+def test_runs_are_listed_newest_first(client):
+    assert client.get("/api/v1/runs").json() == {"runs": []}
+    first, second = (
+        client.post("/api/v1/runs", json={"pr_url": PR}).json()["id"] for _ in range(2)
+    )
+    runs = client.get("/api/v1/runs").json()["runs"]
+    assert [run["id"] for run in runs] == [second, first]
+    assert set(runs[0]) == {"id", "pr_url", "status", "verdict", "created_at"}
+    unauthorized = client.get("/api/v1/runs", headers={"Authorization": ""})
+    assert unauthorized.status_code == 401

@@ -36,6 +36,11 @@ def add_run_routes(router: APIRouter) -> None:
             raise HTTPException(404, "Run not found")
         return run
 
+    # shortcut: only the latest 100, paginate when older runs must be reached.
+    @router.get("/runs")
+    def list_runs(request: Request) -> dict:
+        return {"runs": request.app.state.store.latest()}
+
     @router.get("/runs/{run_id}")
     def get_run(run_id: str, request: Request) -> dict:
         body = asdict(find(run_id, request))
