@@ -5,7 +5,7 @@ from collections import Counter
 
 from fangergate.domain.context import Context, ContextPart
 from fangergate.service import workspace
-from fangergate.service.context import graph, repo
+from fangergate.service.context import graph, rag, repo
 from fangergate.service.context.parse import language
 from fangergate.service.context.redact import redactor
 
@@ -68,6 +68,7 @@ def build_context(
     description: str,
     commits: list[str],
     notes: str,
+    embed: rag.Embedder | None = None,
 ) -> Context:
     omitted: list[str] = []
     start = repo.git(repo_dir, "merge-base", base_sha, head_sha).strip()
@@ -146,6 +147,22 @@ def build_context(
             texts.setdefault(path, text)
             scanned.append(text)
 
+    matches = []
+    if embed := embed or rag.titan():
+        added_lines = [
+            line[1:]
+            for _, diff in diffs
+            for line in diff.splitlines()
+            if line.startswith("+") and not line.startswith("+++")
+        ]
+        symbols = sorted(set().union(*names.values()))
+        query = "\n".join([description[:1_000], " ".join(symbols)[:1_000], *added_lines])
+        hide = redactor(scanned)
+        matches, left_out = rag.related(
+            repo_dir, start, base, changed, hide(query), embed
+        )
+        omitted += left_out
+
     hide = redactor(scanned + [diff for _, diff in diffs])
     parts: list[ContextPart] = []
     size = {"total": 0, "extra": 0}
@@ -181,6 +198,8 @@ def build_context(
         for text, first in _windows(lines, [n for n in users[path] if n <= len(lines)]):
             add("usage", path, text, first)
     add("graph", "", "\n".join(about))
+    for path, first, text in matches:
+        add("rag", path, text, first)
     if "README.md" not in changed:
         add("doc", "README.md", texts.get("README.md", "")[:PART], 1)
     return Context(parts, omitted)
