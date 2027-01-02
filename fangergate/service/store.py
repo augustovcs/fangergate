@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS run_files (
 )
 """
 
+# What the user wants the review to know about a repository ("owner/repo").
+_NOTES = "CREATE TABLE IF NOT EXISTS repo_notes (repo TEXT PRIMARY KEY, notes TEXT NOT NULL)"
+
 # A run that errored was not audited, so the same head may be tried again.
 _DEDUP = (
     "CREATE UNIQUE INDEX IF NOT EXISTS runs_dedup ON runs (dedup_key)"
@@ -54,6 +57,18 @@ class RunStore:
                 self._execute(f"ALTER TABLE runs ADD COLUMN {column} TEXT")
         self._execute(_DEDUP)
         self._execute(_FILES)
+        self._execute(_NOTES)
+
+    def get_notes(self, repo: str) -> str:
+        rows = self._execute("SELECT notes FROM repo_notes WHERE repo = ?", (repo.lower(),))
+        return rows[0]["notes"] if rows else ""
+
+    def set_notes(self, repo: str, notes: str) -> None:
+        self._execute(
+            "INSERT INTO repo_notes VALUES (?, ?)"
+            " ON CONFLICT (repo) DO UPDATE SET notes = excluded.notes",
+            (repo.lower(), notes),
+        )
 
     def _execute(self, sql: str, values: tuple | dict = ()) -> list[sqlite3.Row]:
         with closing(sqlite3.connect(self.path)) as connection, connection:
